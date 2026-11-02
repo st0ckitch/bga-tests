@@ -115,6 +115,13 @@ async function renderDashboard() {
         <div class="t-foot">of ${submitted.length} submitted</div></div>
       <div class="card tile"><div class="t-label">Average score</div><div class="t-value">${avg}</div>
         <div class="t-foot">across submitted attempts</div></div>
+      <div class="card tile"><div class="t-label">Passed</div><div class="t-value">${(() => {
+          const withMark = submitted.filter((a) => { const t = tests.find((x) => x.id === a.testId); return t && t.passMark != null && a.totalScore != null; });
+          if (!withMark.length) return '—';
+          const passed = withMark.filter((a) => a.totalScore >= tests.find((x) => x.id === a.testId).passMark).length;
+          return passed + ' / ' + withMark.length;
+        })()}</div>
+        <div class="t-foot">attempts at or above the pass mark</div></div>
     </div>
 
     <div class="section-title"><span>Score distribution</span></div>
@@ -183,7 +190,13 @@ async function renderDashboard() {
       <tr><th>Student</th><th>Test</th><th>Status</th><th>Score</th><th>Submitted</th><th></th></tr>` +
       rows.map((a) => {
         const s = STATUS_META[a.status] || { label: a.status, cls: '' };
-        const score = a.totalScore != null ? `<b>${a.totalScore}</b> / ${a.maxScore}` : '—';
+        const tst = tests.find((t) => t.id === a.testId);
+        const passChip = tst && tst.passMark != null && a.totalScore != null
+          ? (a.totalScore >= tst.passMark
+              ? ' <span class="chip good">Passed</span>'
+              : ' <span class="chip bad">Below</span>')
+          : '';
+        const score = a.totalScore != null ? `<b>${a.totalScore}</b> / ${a.maxScore}${passChip}` : '—';
         return `<tr class="rowlink" data-id="${a.id}">
           <td><b>${esc(a.student.firstName)} ${esc(a.student.lastName)}</b></td>
           <td>${esc(a.testTitle)}</td>
@@ -223,6 +236,12 @@ async function renderAttempt(attemptId) {
         <div style="text-align:right">
           <div class="t-label" style="font-size:12px;color:var(--ink-3);font-weight:600">TOTAL SCORE</div>
           <div style="font-size:30px;font-weight:700" id="totalScore">${attempt.totalScore != null ? attempt.totalScore : '—'}<span style="font-size:16px;color:var(--ink-3)"> / ${attempt.maxScore}</span></div>
+          ${test.passMark != null ? `<div style="margin-top:4px">${attempt.totalScore != null
+              ? (attempt.totalScore >= test.passMark
+                  ? '<span class="chip good"><span class="dot"></span>Passed</span>'
+                  : '<span class="chip bad"><span class="dot"></span>Below pass mark</span>')
+              : ''}
+            <span class="muted" style="margin-left:6px">pass mark: ${test.passMark}</span></div>` : ''}
         </div>
       </div>
     </div>
@@ -243,7 +262,7 @@ async function renderAttempt(attemptId) {
           : '<div class="ans-block muted">No answer</div>');
     const keyHtml = q.type === 'multiple_choice'
       ? (q.correctChoiceId ? `<div class="key-block">Correct: <b>${esc(q.correctChoiceId)}</b> — ${esc((q.choices.find((c) => c.id === q.correctChoiceId) || {}).text || '')}</div>` : '<div class="muted">No key set — assign it in the test editor.</div>')
-      : (q.answerKey ? `<div class="key-block">Key: ${esc(q.answerKey)}</div>` : (q.criteria ? `<div class="key-block" style="white-space:pre-wrap">Criteria: ${esc(q.criteria)}</div>` : '<div class="muted">No key/criteria set.</div>'));
+      : (q.answerKey ? `<div class="key-block">Key: ${esc(q.answerKey)}</div>` : '<div class="muted">No answer key — marked by criteria below.</div>');
     const srcChip = g ? ({ auto: '<span class="chip">Auto-marked</span>', ai: '<span class="chip accent">AI-marked' + (g.aiConfidence ? ' · ' + esc(g.aiConfidence) : '') + '</span>', teacher: '<span class="chip good">Teacher</span>' })[g.source] || '' : '<span class="chip warn">Unmarked</span>';
 
     const card = el(`<div class="card qcard">
@@ -256,6 +275,12 @@ async function renderAttempt(attemptId) {
       ${q.image ? `<img class="qimg" src="${esc(q.image)}" alt="">` : ''}
       <div class="ans-label">Student answer</div>${answerHtml}
       <div class="ans-label">Key / criteria</div>${keyHtml}
+      ${q.type !== 'multiple_choice' ? `
+        <div class="ans-label">Marking criteria — the AI checker applies these; edit and save, then re-run AI if needed</div>
+        <div class="row" style="align-items:flex-start">
+          <textarea class="input" data-crit rows="3" placeholder="What earns each point? e.g. 1 pt correct method, 1 pt correct answer; -0.5 for spelling in section B…" style="flex:1">${esc(q.criteria || '')}</textarea>
+          <button class="btn btn-soft btn-sm" data-critsave>Save criteria</button>
+        </div>` : ''}
       ${g && g.feedback ? `<div class="ans-label">AI feedback</div><div class="ai-fb">${esc(g.feedback)}</div>` : ''}
       <div class="grade-row">
         ${srcChip}
@@ -268,7 +293,14 @@ async function renderAttempt(attemptId) {
       <textarea class="input" placeholder="Feedback (optional, shown to admissions team)" style="margin-top:10px" rows="2">${esc((g && g.feedback) || '')}</textarea>
     </div>`);
     const [scoreInput] = [card.querySelector('.score-input')];
-    const fbInput = card.querySelector('textarea');
+    const critInput = card.querySelector('[data-crit]');
+    const critBtn = card.querySelector('[data-critsave]');
+    if (critBtn) critBtn.onclick = async () => {
+      q.criteria = critInput.value.trim() || null;
+      await tapi('/api/teacher/tests/' + test.id, { method: 'PUT', body: test });
+      toast('Criteria saved for question ' + q.number);
+    };
+    const fbInput = card.querySelector('textarea:not([data-crit])');
     card.querySelector('.btn-primary').onclick = async () => {
       if (scoreInput.value.trim() === '') return toast('Enter a score before saving');
       const r = await tapi(`/api/teacher/attempts/${attempt.id}/grade`, {
@@ -348,10 +380,12 @@ async function renderTestEditor(testId) {
       <button class="btn btn-primary" id="saveTest">Save changes</button>
     </div>
     <div class="card card-pad" style="margin-bottom:18px">
-      <div class="grid" style="grid-template-columns:2fr 1fr 1fr">
+      <div class="grid" style="grid-template-columns:2fr 1fr 1fr 1fr">
         <div class="field"><label>Title</label><input class="input" id="tTitle" value="${esc(test.title)}"></div>
         <div class="field"><label>Georgian title</label><input class="input" id="tTitleKa" value="${esc(test.titleKa || '')}"></div>
         <div class="field"><label>Duration (minutes)</label><input class="input" id="tDur" type="number" min="5" value="${test.durationMinutes}"></div>
+        <div class="field"><label>Pass mark (of <span id="totalPts">${test.questions.reduce((s, q) => s + (q.points || 0), 0)}</span> pts)</label>
+          <input class="input" id="tPass" type="number" min="0" step="0.5" value="${test.passMark == null ? '' : test.passMark}" placeholder="not set"></div>
       </div>
       <div class="field"><label>Instructions shown to the student (markdown)</label>
         <textarea class="input" id="tInstr" rows="3">${esc(test.instructions || '')}</textarea></div>
@@ -365,19 +399,28 @@ async function renderTestEditor(testId) {
         ${test.importNotes.map((n) => `<li>${esc(n)}</li>`).join("")}
       </ul>
     </details>` : ""}
-    <div class="section-title"><span>Questions (${test.questions.length})</span></div>
+    <div class="section-title"><span>Questions (<span id="qCount">${test.questions.length}</span>)</span></div>
     <div class="grid" id="qeds"></div>
-  `, esc(test.title), `${esc(GRADE_LABEL(test.grade))} · ${test.questions.length} questions · edit prompts, points, correct answers and criteria.`);
+    <div class="row" style="margin-top:16px">
+      <button class="btn btn-soft" id="addQ">+ Add question</button>
+      <span class="muted">New questions appear at the end — set the number, marks, type and content, then Save changes.</span>
+    </div>
+  `, esc(test.title), `${esc(GRADE_LABEL(test.grade))} · ${test.questions.length} questions · add or edit questions, marks, correct answers and criteria.`);
 
   const qeds = document.getElementById('qeds');
-  const secTitle = {};
-  (test.sections || []).forEach((s) => (secTitle[s.id] = s.title));
+  const refreshTotals = () => {
+    document.getElementById('totalPts').textContent = test.questions.reduce((s, q) => s + (q.points || 0), 0);
+    document.getElementById('qCount').textContent = test.questions.length;
+  };
+  const sectionOptions = (sel) =>
+    (test.sections || []).map((s) => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.title || s.id)}</option>`).join('');
 
-  test.questions.forEach((q, qi) => {
-    const card = el(`<div class="card qcard" data-qi="${qi}">
-      <div class="qhead">
-        <span class="qnum">${esc(q.number)}</span>
-        <span class="muted">${esc(secTitle[q.sectionId] || '')}</span>
+  function qCard(q) {
+    const card = el(`<div class="card qcard">
+      <div class="qhead" style="flex-wrap:wrap;gap:8px">
+        <label class="muted">№</label>
+        <input class="input" data-f="number" value="${esc(q.number)}" style="width:70px;text-align:center;font-weight:700">
+        <select class="input" data-f="section" style="width:auto" title="Section">${sectionOptions(q.sectionId)}</select>
         <span class="spacer"></span>
         <select class="input" data-f="type" style="width:auto">
           <option value="multiple_choice" ${q.type === 'multiple_choice' ? 'selected' : ''}>Multiple choice</option>
@@ -386,9 +429,10 @@ async function renderTestEditor(testId) {
         </select>
         <label class="muted">pts</label>
         <input class="input score-input" data-f="points" type="number" min="0" step="0.5" value="${q.points}">
+        <button class="btn btn-danger btn-sm" data-del title="Delete this question">✕</button>
       </div>
       <div class="field"><label>Prompt (markdown)</label>
-        <textarea class="input" data-f="prompt" rows="${Math.min(8, Math.max(2, Math.ceil((q.prompt || '').length / 90)))}">${esc(q.prompt)}</textarea></div>
+        <textarea class="input" data-f="prompt" rows="${Math.min(8, Math.max(2, Math.ceil((q.prompt || '').length / 90)))}" placeholder="Question text…">${esc(q.prompt)}</textarea></div>
       ${q.image ? `<img class="qimg" src="${esc(q.image)}" alt="" style="max-height:200px">` : ''}
       <div class="q-editor" data-zone></div>
     </div>`);
@@ -398,20 +442,38 @@ async function renderTestEditor(testId) {
       const type = typeSel.value;
       zone.innerHTML = '';
       if (type === 'multiple_choice') {
+        if (!Array.isArray(q.choices)) q.choices = [];
         zone.appendChild(el('<div class="ans-label" style="margin-top:0">Choices — select the correct one</div>'));
-        (q.choices || []).forEach((c) => {
+        q.choices.forEach((c) => {
           const row = el(`<div class="choice-edit">
             <input type="radio" name="key-${q.id}" ${q.correctChoiceId === c.id ? 'checked' : ''} title="Mark as correct">
             <span class="cid" style="font-weight:700;color:var(--accent)">${esc(c.id)}</span>
-            <input class="input" value="${esc(c.text)}" style="flex:1">
+            <input class="input" value="${esc(c.text)}" style="flex:1" placeholder="Choice text…">
+            <button class="btn btn-ghost btn-sm" data-rmc title="Remove choice">✕</button>
           </div>`);
           row.querySelector('input[type=radio]').onchange = () => (q.correctChoiceId = c.id);
           row.querySelector('input.input').oninput = (e) => (c.text = e.target.value);
+          row.querySelector('[data-rmc]').onclick = () => {
+            q.choices = q.choices.filter((x) => x !== c);
+            if (q.correctChoiceId === c.id) q.correctChoiceId = null;
+            renderZone();
+          };
           zone.appendChild(row);
         });
-        const clearBtn = el('<button class="btn btn-ghost btn-sm" style="margin-top:6px">No correct answer (send to AI/manual)</button>');
+        const btnRow = el('<div class="row" style="margin-top:6px"></div>');
+        const addBtn = el('<button class="btn btn-soft btn-sm">+ Add choice</button>');
+        addBtn.onclick = () => {
+          const used = new Set(q.choices.map((c) => c.id));
+          const letters = 'ABCDEFGHIJ'.split('');
+          const nextId = letters.find((L) => !used.has(L)) || 'X' + (q.choices.length + 1);
+          q.choices.push({ id: nextId, text: '', image: null });
+          renderZone();
+        };
+        const clearBtn = el('<button class="btn btn-ghost btn-sm">No correct answer (send to AI/manual)</button>');
         clearBtn.onclick = () => { q.correctChoiceId = null; renderZone(); };
-        zone.appendChild(clearBtn);
+        btnRow.appendChild(addBtn);
+        btnRow.appendChild(clearBtn);
+        zone.appendChild(btnRow);
       } else if (type === 'short_answer') {
         const f = el(`<div class="field" style="margin:0"><label>Answer key — exact expected answer(s), separate alternatives with “|”</label>
           <input class="input" value="${esc(q.answerKey || '')}" placeholder="e.g. 42 | forty-two"></div>`);
@@ -426,24 +488,75 @@ async function renderTestEditor(testId) {
       }
     };
     typeSel.onchange = () => { q.type = typeSel.value; renderZone(); };
-    card.querySelector('[data-f="points"]').oninput = (e) => (q.points = Number(e.target.value) || 0);
+    card.querySelector('[data-f="section"]').onchange = (e) => (q.sectionId = e.target.value);
+    card.querySelector('[data-f="number"]').oninput = (e) => (q.number = e.target.value);
+    card.querySelector('[data-f="points"]').oninput = (e) => { q.points = Number(e.target.value) || 0; refreshTotals(); };
     card.querySelector('[data-f="prompt"]').oninput = (e) => (q.prompt = e.target.value);
+    card.querySelector('[data-del]').onclick = () => {
+      if (!confirm(`Delete question ${q.number}? Existing attempts keep their marks for it, but students won't see it any more. Save changes to apply.`)) return;
+      test.questions = test.questions.filter((x) => x !== q);
+      card.remove();
+      refreshTotals();
+    };
     renderZone();
+    return card;
+  }
+
+  test.questions.forEach((q) => qeds.appendChild(qCard(q)));
+
+  document.getElementById('addQ').onclick = () => {
+    let n = test.questions.length + 1;
+    while (test.questions.find((x) => x.id === 'q' + n)) n++;
+    const q = {
+      id: 'q' + n,
+      sectionId: (test.sections && test.sections.length) ? test.sections[test.sections.length - 1].id : 's1',
+      number: String(test.questions.length + 1),
+      type: 'multiple_choice',
+      prompt: '',
+      image: null,
+      choices: [
+        { id: 'A', text: '', image: null },
+        { id: 'B', text: '', image: null },
+        { id: 'C', text: '', image: null },
+      ],
+      correctChoiceId: null,
+      answerKey: null,
+      points: 1,
+      criteria: null,
+      paperOnly: false,
+    };
+    test.questions.push(q);
+    const card = qCard(q);
     qeds.appendChild(card);
-  });
+    refreshTotals();
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.querySelector('[data-f="prompt"]').focus();
+  };
 
   document.getElementById('saveTest').onclick = async () => {
+    // light validation so a broken question can't reach students
+    for (const q of test.questions) {
+      if (!String(q.prompt || '').trim())
+        return toast(`Question ${q.number}: the prompt is empty`);
+      if (q.type === 'multiple_choice') {
+        q.choices = (q.choices || []).filter((c) => String(c.text || '').trim() || c.image);
+        if (q.choices.length < 2)
+          return toast(`Question ${q.number}: a multiple-choice question needs at least 2 choices`);
+        if (q.correctChoiceId && !q.choices.find((c) => c.id === q.correctChoiceId)) q.correctChoiceId = null;
+      }
+    }
     test.title = document.getElementById('tTitle').value.trim() || test.title;
     test.titleKa = document.getElementById('tTitleKa').value.trim() || null;
     test.durationMinutes = Number(document.getElementById('tDur').value) || test.durationMinutes;
     test.instructions = document.getElementById('tInstr').value.trim() || null;
     test.aiRules = document.getElementById('tRules').value.trim() || null;
+    const pm = document.getElementById('tPass').value.trim();
+    test.passMark = pm === '' ? null : Math.max(0, Number(pm));
     test.published = document.getElementById('pub').checked;
     await tapi('/api/teacher/tests/' + test.id, { method: 'PUT', body: test });
     toast('Test saved');
   };
 }
-
 
 /* ---------- students ---------- */
 async function renderStudents() {

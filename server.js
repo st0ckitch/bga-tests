@@ -235,6 +235,7 @@ app.get('/api/teacher/overview', requireTeacher, (req, res) => {
   res.json({
     tests: tests.map((t) => ({
       ...publicTestMeta(t),
+      passMark: t.passMark == null ? null : t.passMark,
       hasAiRules: !!t.aiRules,
       keysMissing: t.questions.filter(
         (q) =>
@@ -372,6 +373,26 @@ app.delete('/api/teacher/students/:id', requireTeacher, (req, res) => {
   if (!st) return res.status(404).json({ error: 'not found' });
   store.deleteStudent(st.id);
   res.json({ ok: true });
+});
+
+// one-shot data restore after a migration (teacher-only; records written verbatim)
+app.post('/api/teacher/restore', requireTeacher, (req, res) => {
+  const { students = [], attempts = [] } = req.body || {};
+  let ns = 0, na = 0;
+  for (const st of students) {
+    if (st && typeof st.id === 'string' && /^[\w-]+$/.test(st.id) && st.code) {
+      const { attempts: _drop, ...clean } = st;
+      store.saveStudent(clean);
+      ns++;
+    }
+  }
+  for (const a of attempts) {
+    if (a && typeof a.id === 'string' && /^[\w-]+$/.test(a.id) && a.testId) {
+      store.saveAttempt(a);
+      na++;
+    }
+  }
+  res.json({ ok: true, students: ns, attempts: na });
 });
 
 // delete an attempt (lets the student retake the test)

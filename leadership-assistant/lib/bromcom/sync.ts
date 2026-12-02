@@ -7,7 +7,8 @@ import type { Db } from "@/db";
 import { bromcomCallLog, syncRuns } from "@/db/schema";
 import type { BromcomClient, BromcomRow, CallLogger } from "./client";
 import { entitiesInGroup, type EntityDef, type SyncGroup } from "./entities";
-import { columnsOf, detectKeyFields, keyOf, validateKeyFields } from "./keys";
+import { detectKeyFields, keyOf, validateKeyFields } from "./keys";
+import { filterColumns, rowAllowed } from "./privacy";
 
 export type SyncMode = "full" | "incremental";
 
@@ -20,7 +21,7 @@ export interface SyncDeps {
 export interface SyncResult {
   entity: string;
   runId: number;
-  status: "success" | "failed";
+  status: "success" | "failed" | "skipped";
   rowsFetched: number;
   rowsUpserted: number;
   rowsDeleted: number;
@@ -34,8 +35,36 @@ const BATCH = 1000;
 const DELETE_GUARD_RATIO = 0.5;
 const COUNT_DROP_WARN_RATIO = 0.9;
 
-export async function syncEntity(deps: SyncDeps, def: EntityDef, mode: SyncMode = "full", filter?: string): Promise<SyncResult> {
+export interface SyncOptions {
+  mode?: SyncMode;
+  /** Start of the window for incremental runs (e.g. 7 days ago). */
+  since?: Date;
+  /** Explicit entityFilter (overrides the incremental filter). */
+  filter?: string;
+}
+
+/**
+ * Decide how an entity is read. Incremental runs need a confirmed date column (incrementalFilter);
+ * until then they fall back to a full read or are skipped, per the entity's incrementalFallback.
+ */
+export function planEntityRead(def: EntityDef, opts: SyncOptions): { mode: SyncMode; filter?: string } | { skip: string } {
+  const mode = opts.mode ?? "full";
+  if (opts.filter) return { mode, filter: opts.filter };
+  if (mode === "full") return { mode };
+  if (def.incrementalFilter) return { mode, filter: def.incrementalFilter(opts.since ?? new Date(Date.now() - 7 * 86400_000)) };
+  if ((def.incrementalFallback ?? "full") === "skip") {
+    return { skip: `incremental filter for ${def.entity} not configured yet (needs its date column); covered by the nightly full sync` };
+  }
+  return { mode: "full" };
+}
+
+export async function syncEntity(deps: SyncDeps, def: EntityDef, opts: SyncOptions | SyncMode = {}): Promise<SyncResult> {
   const { db } = deps;
+  const plan = planEntityRead(def, typeof opts === "string" ? { mode: opts } : opts);
+  if ("skip" in plan) {
+    return { entity: def.entity, runId: 0, status: "skipped", rowsFetched: 0, rowsUpserted: 0, rowsDeleted: 0, keyFields: null, warning: plan.skip };
+  }
+  const { mode, filter } = plan;
   const table = def.table;
   const [run] = await db
     .insert(syncRuns)
@@ -55,13 +84,19 @@ export async function syncEntity(deps: SyncDeps, def: EntityDef, mode: SyncMode 
   let rowsFetched = 0;
   try {
     const rows: BromcomRow[] = [];
+    const seenColumns = new Set<string>();
     let pages = 0;
     for await (const page of client.pages(def.entity, { filter })) {
-      rows.push(...page.rows);
+      for (const raw of page.rows) {
+        for (const k of Object.keys(raw)) seenColumns.add(k);
+        // Sensitive columns and rows are dropped here, before anything is stored (privacy.ts).
+        if (rowAllowed(def.entity, raw)) rows.push(filterColumns(def.entity, raw));
+      }
       pages++;
     }
     rowsFetched = rows.length;
-    const columns = columnsOf(rows);
+    // Every column Bromcom returned (names only), so the admin page shows the real column list.
+    const columns = [...seenColumns];
 
     let keyFields: string[] | null = def.keyFields ?? null;
     if (keyFields) {
@@ -121,9 +156,13 @@ export async function syncEntity(deps: SyncDeps, def: EntityDef, mode: SyncMode 
 }
 
 /** Sync every entity in a group. One failing entity does not stop the others. */
-export async function syncGroup(deps: SyncDeps, group: SyncGroup, mode: SyncMode = "full"): Promise<SyncResult[]> {
+export async function syncGroup(deps: SyncDeps, group: SyncGroup, opts: SyncOptions | SyncMode = {}): Promise<SyncResult[]> {
+  return syncEntities(deps, entitiesInGroup(group), opts);
+}
+
+export async function syncEntities(deps: SyncDeps, defs: EntityDef[], opts: SyncOptions | SyncMode = {}): Promise<SyncResult[]> {
   const results: SyncResult[] = [];
-  for (const def of entitiesInGroup(group)) results.push(await syncEntity(deps, def, mode));
+  for (const def of defs) results.push(await syncEntity(deps, def, opts));
   return results;
 }
 

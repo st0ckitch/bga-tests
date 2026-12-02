@@ -10,8 +10,8 @@ Claude API (phase 3), hosted on Railway (app + Postgres). Assumptions are listed
 
 | Phase | Status |
 | --- | --- |
-| 1. Foundation: repo, database, Google login, Bromcom client, people and structure sync | **Built - waiting for review** |
-| 2. Core data: timetable, attendance, assessment, behaviour sync + data layer | Not started |
+| 1. Foundation: repo, database, Google login, Bromcom client, people and structure sync | Built |
+| 2. Core data: timetable, attendance, assessment, behaviour sync + data layer | **Built - waiting for sandbox check and review** |
 | 3. Chat | Not started |
 | 4. Reports and daily use | Not started |
 | 5. BGA pilot | Not started |
@@ -20,11 +20,13 @@ Claude API (phase 3), hosted on Railway (app + Postgres). Assumptions are listed
 
 ```
 app/            pages and API routes (login, home, admin/sync, api/auth, api/cron/sync)
-lib/bromcom/    API client (GET only), config, entity registry (one file per group), sync runner
+lib/bromcom/    API client (GET only), entity registry (one file per group), privacy filter, sync
+                runner, scheduler, column mapping and transform into the data model
 lib/auth/       Google sign-in, @bga.ge rule, user matching and roles
-lib/data/       data access layer for the AI tools (phase 2)
+lib/data/       data access layer: the only code that reads school data; applies the user's scope
 lib/ai/         system prompt and tools (phase 3)
-db/             Drizzle schema and SQL migrations
+db/             Drizzle schema (raw Bromcom tables, app tables; data model in schema "school") and migrations
+docs/           Bromcom v2 columns from Bromcom's published API description
 scripts/        migrate, sync and inspect CLIs
 tests/          unit + Postgres integration tests (golden questions come in phase 3)
 ```
@@ -74,7 +76,7 @@ Integration tests need an empty database whose name contains `test` in `DATABASE
 (`.env.test` points at `bga_assistant_test` on localhost). They are skipped if it is unset. The test
 schema is dropped and recreated on every run.
 
-What the tests cover in phase 1:
+What the tests cover (phase 2 adds the last five):
 - The Bromcom client sends only GET, and no write method exists in `lib/bromcom` (section 8 rule).
 - Paging (`{page:N} {pagesize:Y}`, last page detection), filters, retries with backoff on 429/5xx,
   30 s timeout, call logging without the secret, config errors.
@@ -83,22 +85,54 @@ What the tests cover in phase 1:
 - Login: only verified `@bga.ge` Workspace accounts are accepted; look-alike domains, subdomains,
   unverified and consumer accounts are refused. Staff matching by email, admin bootstrap, access
   removal when a staff member disappears from Bromcom.
+- Privacy: every sensitive column documented by Bromcom is dropped; needed columns are kept.
+- Scheduler: due times, school hours, nightly window, one job at a time, crashed-job timeout.
+- Fixture school end to end (`tests/data.test.ts`): fake API -> sync -> transform -> every data
+  function, with hand-counted expected numbers, grade scales never mixed, and scope checks (a
+  teacher cannot get another teacher's class by any of the functions).
+- Name search with Georgian input, typos, leavers and out-of-scope students.
 
-## Sync
+## How data flows
 
-| Group | Entities | Schedule |
+1. **Sync** (`lib/bromcom/sync.ts`): GET each Bromcom endpoint page by page, drop sensitive
+   columns (`privacy.ts`), upsert into the raw table `bromcom_<entity>` (Bromcom ID or row hash
+   as key, full row as jsonb, `synced_at`). A full sync also removes rows Bromcom no longer
+   returns (with a guard against sudden large drops). Each entity run writes a `sync_runs` row
+   with counts and the real column list; every API call goes to `bromcom_call_log`.
+2. **Transform** (`transform.ts` + `mapping.ts`): rebuild the data model tables in schema
+   `school` (students, classes, lessons, attendance_marks, results, behaviour_events, ...) from
+   the raw tables. Column names come from Bromcom's API description (`docs/bromcom-v2-columns.md`).
+3. **Data layer** (`lib/data`): typed, scoped queries used by the AI tools in phase 3, each
+   returning rows plus the "How I got this" details (source, filters, date range, row count).
+
+| Data function | Answers |
+| --- | --- |
+| `getAttendance`, `getLateStudents`, `getAbsenceLimit` | attendance by student/class/year/tutor group/section/week, lates, 30% rule |
+| `getMissingRegisters`, `getRegisterCompletion` | lessons without a register, completion by teacher |
+| `getResults`, `getAssessmentSummary`, `getMissingMarks`, `getMarkCompletion`, `getGradeDrops`, `getAutomaticU` | marks, averages and distributions per grade set, completeness, sign-off readiness, drops, automatic U |
+| `getBehaviour`, `getBehaviourEvents` | behaviour totals and events |
+| `getTimetable`, `getCover`, `getStaffAbsences` | lessons, cover, staff absence |
+| `getStudentProfile`, `getStudentsAtRisk` | combined student summary, rule-based risk flags |
+| `findStudents`, `findStaff`, `findClasses` | name search, Georgian or Latin, fuzzy |
+
+## Sync schedule
+
+One Railway cron service calls `/api/cron/tick` every 30 minutes; the app runs whatever is due,
+one job at a time (`lib/bromcom/schedule.ts`):
+
+| Job | When | What |
 | --- | --- | --- |
-| people | Students, StudentFlatView, StudentCurrentClass, Staff, StaffFlatView, YearGroups, Classes, SubjectClasses, Subjects, Departments, DepartmentTeachers, CollectionExecutives, Users, UserRoles | Nightly 03:00 Tbilisi (`vercel.json`) |
+| nightly-full | 03:00 Tbilisi | every entity, full |
+| attendance-recent | every 30 min, school hours | lesson marks of the last 7 days |
+| cover | hourly, school hours | cover (last 7 days) and staff absences |
+| assessment | every 2 hours | results entered in the last 14 days, plus marksheet structure |
+| behaviour | every 2 hours | all behaviour, full |
 
-- Each entity has a raw table `bromcom_<entity>` (Bromcom ID as primary key, full row as jsonb,
-  `synced_at`), and every run writes a `sync_runs` row with row counts, the detected key and the
-  real column list. Every API call goes to `bromcom_call_log` (endpoint, filter, rows, duration).
-- The header shows "Data updated: [time]" from the last successful run.
-- Manual runs: `npm run sync -- people`, `npm run sync -- Students`, the **Run people sync now**
-  button on the sync status page, or
-  ```bash
-  curl -H "Authorization: Bearer $CRON_SECRET" "https://<domain>/api/cron/sync?group=people"
-  ```
+Manual runs: **Run full sync now** on the admin Sync status page, `npm run sync -- people` (a group)
+or `npm run sync -- Students` (one entity), or
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" "https://<domain>/api/cron/sync?group=attendance"
+```
 
 ## Deploy (Railway)
 
@@ -109,8 +143,11 @@ The app and its database run in the Railway project `bga-assistant` (EU region):
   (`npm run db:migrate` as the pre-deploy command).
 - `DATABASE_URL` is a reference to the Postgres service (`${{Postgres.DATABASE_URL}}`), so it uses the
   private network. `AUTH_SECRET` and `CRON_SECRET` are set in Railway.
-- Still to add in the `assistant` service variables: `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`,
-  `ADMIN_EMAILS`, and the `BROMCOM_*` values (path, header names, app ID and secret).
+- Bromcom settings are in the `assistant` service variables (sandbox school 20001).
+- Service `sync-cron` (curl image, schedule `*/30 * * * *`) calls the app's `/api/cron/tick`
+  over the private network with `CRON_SECRET`.
+- Still to add: `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `ADMIN_EMAILS` (then remove `AUTH_DISABLED`),
+  and `UDF_ALLOWED_FIELDS` if any custom fields are needed.
 - Google OAuth redirect URI for the Railway domain:
   `https://<railway-domain>/api/auth/callback/google`.
 

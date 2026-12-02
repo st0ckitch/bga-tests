@@ -13,6 +13,7 @@ export async function freshTestDb(): Promise<Db> {
   const db = createDb(TEST_DB_URL);
   await db.execute(sql`drop schema if exists public cascade`);
   await db.execute(sql`drop schema if exists drizzle cascade`);
+  await db.execute(sql`drop schema if exists school cascade`);
   await db.execute(sql`create schema public`);
   await migrate(db, { migrationsFolder: "db/migrations" });
   return db;

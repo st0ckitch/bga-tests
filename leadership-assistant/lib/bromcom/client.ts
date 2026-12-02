@@ -57,12 +57,15 @@ export function buildEntityFilter(filter: string | undefined, page: number, page
 }
 
 /**
- * The exact v2 response envelope is not confirmed yet (open question). Accept a bare array or an
- * object holding exactly one array, and fail loudly on anything else rather than guess.
+ * Bromcom's API description documents a bare JSON array; its error responses use an envelope
+ * {success, data, errors}. Accept a bare array, an envelope's `data` array, or an object holding
+ * exactly one array, and fail loudly on anything else rather than guess.
  */
 export function extractRows(body: unknown): BromcomRow[] {
   if (Array.isArray(body)) return body as BromcomRow[];
   if (body && typeof body === "object") {
+    const data = (body as Record<string, unknown>).data;
+    if (Array.isArray(data)) return data as BromcomRow[];
     const arrays = Object.entries(body as Record<string, unknown>).filter(([, v]) => Array.isArray(v));
     if (arrays.length === 1) return arrays[0][1] as BromcomRow[];
     const keys = Object.keys(body as object).join(", ");

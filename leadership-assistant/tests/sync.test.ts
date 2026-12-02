@@ -10,11 +10,11 @@ import { lastSuccessfulSync, syncEntity, syncGroup } from "@/lib/bromcom/sync";
 import { freshTestDb, hasTestDb } from "./helpers/db";
 import { fakeClient } from "./helpers/fakeBromcom";
 
-// Fixture rows: column names are placeholders for tests, not the real Bromcom columns.
-const students = (n: number, from = 1) => Array.from({ length: n }, (_, i) => ({ StudentId: from + i, LegalName: `Student ${from + i}` }));
+// Fixture rows use Bromcom's documented column names (docs/bromcom-v2-columns.md).
+const students = (n: number, from = 1) => Array.from({ length: n }, (_, i) => ({ studentID: from + i, legalFullName: `Student ${from + i}` }));
 const staff = [
-  { StaffId: 501, Name: "Nino Beridze", WorkMail: "N.Beridze@bga.ge" },
-  { StaffId: 502, Name: "Giorgi Kapanadze", WorkMail: "g.kapanadze@bga.ge" },
+  { staffID: 501, legalFullName: "Nino Beridze", workEmail: "N.Beridze@bga.ge", bankAccountNumber: "12345678" },
+  { staffID: 502, legalFullName: "Giorgi Kapanadze", workEmail: "g.kapanadze@bga.ge", bankAccountNumber: "87654321" },
 ];
 
 describe.skipIf(!hasTestDb)("sync runner (Postgres)", () => {
@@ -36,15 +36,15 @@ describe.skipIf(!hasTestDb)("sync runner (Postgres)", () => {
 
   it("loads all pages into the raw table with synced_at and a sync_runs row with counts", async () => {
     const r = await syncEntity(deps(), def("Students"));
-    expect(r).toMatchObject({ status: "success", rowsFetched: 25, rowsUpserted: 25, rowsDeleted: 0, keyFields: ["StudentId"] });
+    expect(r).toMatchObject({ status: "success", rowsFetched: 25, rowsUpserted: 25, rowsDeleted: 0, keyFields: ["studentID"] });
 
-    const rows = await db.select().from(bromcomStudents).orderBy(asc(sql`(${bromcomStudents.data}->>'StudentId')::int`));
+    const rows = await db.select().from(bromcomStudents).orderBy(asc(sql`(${bromcomStudents.data}->>'studentID')::int`));
     expect(rows).toHaveLength(25);
-    expect(rows[0]).toMatchObject({ id: "1", data: { StudentId: 1, LegalName: "Student 1" } });
+    expect(rows[0]).toMatchObject({ id: "1", data: { studentID: 1, legalFullName: "Student 1" } });
     expect(rows[0].syncedAt).toBeInstanceOf(Date);
 
     const [run] = await db.select().from(syncRuns).where(eq(syncRuns.id, r.runId));
-    expect(run).toMatchObject({ entity: "Students", groupName: "people", status: "success", schoolId: "20001", pages: 3, rowsFetched: 25, columns: ["StudentId", "LegalName"] });
+    expect(run).toMatchObject({ entity: "Students", groupName: "people", status: "success", schoolId: "20001", pages: 3, rowsFetched: 25, columns: ["studentID", "legalFullName"] });
     expect(run.finishedAt).toBeInstanceOf(Date);
 
     const calls = await db.select().from(bromcomCallLog).where(eq(bromcomCallLog.syncRunId, r.runId));
@@ -55,11 +55,11 @@ describe.skipIf(!hasTestDb)("sync runner (Postgres)", () => {
   it("upserts changed rows and deletes rows Bromcom no longer returns", async () => {
     await syncEntity(deps(), def("Students"));
     data.Students = students(24); // student 25 left
-    data.Students[0] = { StudentId: 1, LegalName: "Renamed" };
+    data.Students[0] = { studentID: 1, legalFullName: "Renamed" };
     const r = await syncEntity(deps(), def("Students"));
     expect(r).toMatchObject({ rowsFetched: 24, rowsDeleted: 1 });
     const [one] = await db.select().from(bromcomStudents).where(eq(bromcomStudents.id, "1"));
-    expect(one.data.LegalName).toBe("Renamed");
+    expect(one.data.legalFullName).toBe("Renamed");
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(bromcomStudents);
     expect(n).toBe(24);
   });
@@ -77,16 +77,16 @@ describe.skipIf(!hasTestDb)("sync runner (Postgres)", () => {
   it("an incremental run never deletes", async () => {
     await syncEntity(deps(), def("Students"));
     data.Students = students(24);
-    const r = await syncEntity(deps(), def("Students"), "incremental");
+    const r = await syncEntity(deps(), def("Students"), { mode: "incremental", filter: "startDate >= '2026-01-01'" });
     expect(r.rowsDeleted).toBe(0);
   });
 
   it("records a failure without touching existing data", async () => {
     await syncEntity(deps(), def("Students"));
-    data.Students = [{ LegalName: "a" }, { LegalName: "a" }]; // no usable key
+    data.Students = [{ legalFullName: "a" }, { legalFullName: "a" }]; // key column missing
     const r = await syncEntity(deps(), def("Students"));
     expect(r.status).toBe("failed");
-    expect(r.error).toMatch(/Columns: LegalName/);
+    expect(r.error).toMatch(/Real columns: legalFullName/);
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(bromcomStudents);
     expect(n).toBe(25);
   });
@@ -94,10 +94,10 @@ describe.skipIf(!hasTestDb)("sync runner (Postgres)", () => {
   it("a failing entity does not stop the rest of the group", async () => {
     // Only Students and Staff exist in the fake server; every other people endpoint 404s.
     const results = await syncGroup(deps(), "people");
-    expect(results).toHaveLength(14);
+    expect(results).toHaveLength(17);
     expect(results.find((r) => r.entity === "Students")?.status).toBe("success");
     expect(results.find((r) => r.entity === "Staff")?.status).toBe("success");
-    expect(results.filter((r) => r.status === "failed").length).toBe(12);
+    expect(results.filter((r) => r.status === "failed").length).toBe(15);
     expect(await lastSuccessfulSync(db)).toBeInstanceOf(Date);
   });
 
@@ -133,7 +133,7 @@ describe.skipIf(!hasTestDb)("sync runner (Postgres)", () => {
       const [u] = await db.select().from(appUsers).where(eq(appUsers.email, "g.kapanadze@bga.ge"));
       expect(u.active).toBe(false);
 
-      data.Staff = [staff[0], { ...staff[1], StaffId: 777 }];
+      data.Staff = [staff[0], { ...staff[1], staffID: 777 }];
       await syncEntity(deps(), def("Staff"));
       const again = await upsertUserOnLogin(db, { email: "g.kapanadze@bga.ge" }, "");
       expect(again).toMatchObject({ active: true, bromcomStaffId: "777" });
@@ -147,9 +147,13 @@ describe.skipIf(!hasTestDb)("sync runner (Postgres)", () => {
     });
   });
 
-  it("staff table is the people source for matching", async () => {
-    await syncEntity(deps(), def("Staff"));
+  it("never stores sensitive columns (bank details here), but records that Bromcom sent them", async () => {
+    const r = await syncEntity(deps(), def("Staff"));
     const rows = await db.select().from(bromcomStaff);
-    expect(rows.map((r) => r.id).sort()).toEqual(["501", "502"]);
+    expect(rows.map((x) => x.id).sort()).toEqual(["501", "502"]);
+    expect(JSON.stringify(rows)).not.toContain("12345678");
+    for (const x of rows) expect(Object.keys(x.data).sort()).toEqual(["legalFullName", "staffID", "workEmail"]);
+    const [run] = await db.select().from(syncRuns).where(eq(syncRuns.id, r.runId));
+    expect(run.columns).toContain("bankAccountNumber");
   });
 });

@@ -1,20 +1,27 @@
 import { desc, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
-import { syncRuns } from "@/db/schema";
+import { syncJobs, syncRuns } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
-import { runSync } from "@/lib/bromcom/run";
+import { startFullSyncNow } from "@/lib/bromcom/run";
+import { modelTableNames } from "@/lib/bromcom/transform";
 import { AppHeader } from "@/lib/ui/AppHeader";
 import { formatTbilisi } from "@/lib/ui/format";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-async function runPeopleSync() {
+async function runFullSync() {
   "use server";
   await requireAdmin();
-  await runSync({ group: "people" });
+  await startFullSyncNow();
   revalidatePath("/admin/sync");
+}
+
+async function modelCounts(db: ReturnType<typeof getDb>) {
+  const names = modelTableNames();
+  const parts = names.map((n) => `select '${n}' as name, count(*)::int as n from school.${n}`).join(" union all ");
+  return (await db.execute(sql.raw(parts))) as unknown as { name: string; n: number }[];
 }
 
 export default async function SyncStatusPage() {
@@ -27,6 +34,8 @@ export default async function SyncStatusPage() {
     .orderBy(syncRuns.entity, desc(syncRuns.startedAt));
   const recent = await db.select().from(syncRuns).orderBy(desc(syncRuns.startedAt)).limit(30);
   const [{ calls }] = await db.select({ calls: sql<number>`count(*)::int` }).from(sql`bromcom_call_log`);
+  const jobs = await db.select().from(syncJobs).orderBy(desc(syncJobs.startedAt)).limit(10);
+  const counts = await modelCounts(db);
 
   return (
     <>
@@ -34,11 +43,35 @@ export default async function SyncStatusPage() {
       <main className="mx-auto max-w-5xl px-4 py-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-xl font-semibold">Sync status</h1>
-          <form action={runPeopleSync}>
-            <button className="rounded-md bg-[var(--bga-navy)] px-3 py-2 text-sm text-white">Run people sync now</button>
+          <form action={runFullSync}>
+            <button className="rounded-md bg-[var(--bga-navy)] px-3 py-2 text-sm text-white">Run full sync now</button>
           </form>
         </div>
-        <p className="mt-1 text-sm text-gray-500">{calls} Bromcom API calls logged.</p>
+        <p className="mt-1 text-sm text-gray-500">
+          {calls} Bromcom API calls logged. A full sync runs in the background; reload this page to see progress. Scheduled syncs:
+          nightly 03:00, attendance every 30 min and cover hourly in school hours, marks and behaviour every 2 hours.
+        </p>
+
+        <h2 className="mt-6 font-medium">Recent jobs</h2>
+        <ul className="mt-2 space-y-1 text-sm text-gray-700">
+          {jobs.map((j) => (
+            <li key={j.id}>
+              {j.job}: <span className={j.status === "failed" ? "text-red-700" : j.status === "success" ? "text-green-700" : ""}>{j.status}</span>, started{" "}
+              {formatTbilisi(j.startedAt)}
+              {j.finishedAt ? `, finished ${formatTbilisi(j.finishedAt)}` : ""}
+            </li>
+          ))}
+          {!jobs.length && <li className="text-gray-500">No scheduled job has run yet.</li>}
+        </ul>
+
+        <h2 className="mt-6 font-medium">Data model (rows)</h2>
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-700">
+          {counts.map((c) => (
+            <span key={c.name}>
+              {c.name}: <span className="tabular-nums">{c.n}</span>
+            </span>
+          ))}
+        </p>
 
         <h2 className="mt-6 font-medium">Latest run per entity</h2>
         <div className="mt-2 overflow-x-auto rounded-lg border border-gray-200 bg-white">

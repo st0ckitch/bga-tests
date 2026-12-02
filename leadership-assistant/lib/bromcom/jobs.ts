@@ -1,0 +1,110 @@
+/**
+ * Runs scheduled jobs. Only one job runs at a time across all ticks (two full syncs of the same table
+ * at once could delete each other's rows), enforced by a running row in sync_jobs taken under a
+ * transaction-level advisory lock.
+ */
+import { and, desc, eq, gt, sql } from "drizzle-orm";
+import type { Db } from "@/db";
+import { syncJobs } from "@/db/schema";
+import { refreshUserAccess } from "@/lib/auth/users";
+import { dueJobs, JOBS, type JobDef } from "./schedule";
+import { syncEntities, type SyncDeps, type SyncResult } from "./sync";
+import { transform, type TransformResult } from "./transform";
+
+const LOCK_KEY = 7_357_001;
+/** A "running" row older than this is treated as a crashed run and ignored. */
+const STALE_MS = 3 * 60 * 60_000;
+
+export interface ClaimedJob {
+  id: number;
+  job: JobDef;
+}
+
+/** Atomically pick the due jobs and mark them running. Returns [] if another job is still running. */
+export async function claimDueJobs(db: Db, now = new Date(), jobs: JobDef[] = JOBS): Promise<{ claimed: ClaimedJob[]; busy?: string }> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KEY})`);
+    const [running] = await tx
+      .select({ job: syncJobs.job })
+      .from(syncJobs)
+      .where(and(eq(syncJobs.status, "running"), gt(syncJobs.startedAt, new Date(now.getTime() - STALE_MS))))
+      .limit(1);
+    if (running) return { claimed: [], busy: running.job };
+
+    const lastRows = await tx
+      .selectDistinctOn([syncJobs.job], { job: syncJobs.job, startedAt: syncJobs.startedAt })
+      .from(syncJobs)
+      .orderBy(syncJobs.job, desc(syncJobs.startedAt));
+    const last = Object.fromEntries(lastRows.map((r) => [r.job, r.startedAt]));
+    const due = dueJobs(now, last, jobs);
+    const claimed: ClaimedJob[] = [];
+    for (const job of due) {
+      const [row] = await tx.insert(syncJobs).values({ job: job.name, status: "running", startedAt: now }).returning({ id: syncJobs.id });
+      claimed.push({ id: row.id, job });
+    }
+    return { claimed };
+  });
+}
+
+export interface JobOutcome {
+  job: string;
+  status: "success" | "partial" | "failed";
+  results: SyncResult[];
+  transform: TransformResult[];
+  usersDeactivated: number;
+}
+
+export async function runClaimedJob(deps: SyncDeps, claimed: ClaimedJob, now = new Date()): Promise<JobOutcome> {
+  const { db } = deps;
+  const { job } = claimed;
+  try {
+    const since = job.windowDays ? new Date(now.getTime() - job.windowDays * 86400_000) : undefined;
+    const results = await syncEntities(deps, job.entities(), { mode: job.mode, since });
+    const synced = results.filter((r) => r.status === "success").map((r) => r.entity);
+    const transformed = synced.length ? await transform(db, { sources: synced }) : [];
+    const staffOk = results.some((r) => r.entity === "Staff" && r.status === "success" && !r.warning && job.mode === "full");
+    const usersDeactivated = staffOk ? await refreshUserAccess(db) : 0;
+    const failed = results.filter((r) => r.status === "failed").length + transformed.filter((t) => t.status === "failed").length;
+    const status = failed === 0 ? "success" : failed < results.length ? "partial" : "failed";
+    const detail = {
+      results: results.map((r) => ({ entity: r.entity, status: r.status, rows: r.rowsFetched, note: r.error ?? r.warning })),
+      transform: transformed.filter((t) => t.status !== "not_mapped"),
+      usersDeactivated,
+    };
+    await db.update(syncJobs).set({ status, finishedAt: new Date(), detail }).where(eq(syncJobs.id, claimed.id));
+    return { job: job.name, status, results, transform: transformed, usersDeactivated };
+  } catch (e) {
+    await db.update(syncJobs).set({ status: "failed", finishedAt: new Date(), detail: { error: (e as Error).message } }).where(eq(syncJobs.id, claimed.id));
+    return { job: job.name, status: "failed", results: [], transform: [], usersDeactivated: 0 };
+  }
+}
+
+/** Claim one job right now (admin "Run full sync now"), unless another job is running. */
+export async function claimJobNow(db: Db, job: JobDef, now = new Date()): Promise<{ claimed: ClaimedJob[]; busy?: string }> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KEY})`);
+    const [running] = await tx
+      .select({ job: syncJobs.job })
+      .from(syncJobs)
+      .where(and(eq(syncJobs.status, "running"), gt(syncJobs.startedAt, new Date(now.getTime() - STALE_MS))))
+      .limit(1);
+    if (running) return { claimed: [], busy: running.job };
+    const [row] = await tx.insert(syncJobs).values({ job: job.name, status: "running", startedAt: now }).returning({ id: syncJobs.id });
+    return { claimed: [{ id: row.id, job }] };
+  });
+}
+
+/** One line per job for the server log (Railway logs), without any row data. */
+export function summarize(o: JobOutcome): string {
+  const ent = o.results.map((r) => `${r.entity}=${r.status === "success" ? r.rowsFetched : r.status}${r.error ? `(${r.error.slice(0, 120)})` : ""}`).join(" ");
+  const tr = o.transform.filter((t) => t.status !== "not_mapped").map((t) => `${t.target}=${t.status === "built" ? t.rows : `failed(${t.error?.slice(0, 160)})`}`).join(" ");
+  return `[sync-job] ${o.job} ${o.status} | ${ent} | model: ${tr || "-"} | usersDeactivated=${o.usersDeactivated}`;
+}
+
+/** Claim and run every due job, one after another. */
+export async function runTick(deps: SyncDeps, now = new Date(), jobs: JobDef[] = JOBS) {
+  const { claimed, busy } = await claimDueJobs(deps.db, now, jobs);
+  const outcomes: JobOutcome[] = [];
+  for (const c of claimed) outcomes.push(await runClaimedJob(deps, c, now));
+  return { busy, outcomes };
+}

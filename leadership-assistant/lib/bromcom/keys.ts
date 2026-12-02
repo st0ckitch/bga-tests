@@ -1,4 +1,17 @@
+import { createHash } from "node:crypto";
 import type { BromcomRow } from "./client";
+
+/**
+ * Key for entities with no natural ID column (timetable rows, link tables): a hash of the whole
+ * stored row. Identical rows collapse into one; a changed row becomes a new row and the old one is
+ * removed by the next full sync.
+ */
+export const ROW_HASH = "#rowhash";
+
+export function rowHash(row: BromcomRow): string {
+  const sorted = Object.keys(row).sort().map((k) => [k, row[k]]);
+  return createHash("sha1").update(JSON.stringify(sorted)).digest("hex");
+}
 
 /** Union of column names across rows, in first-seen order. */
 export function columnsOf(rows: BromcomRow[]): string[] {
@@ -12,6 +25,7 @@ function isPresent(v: unknown): boolean {
 }
 
 export function keyOf(row: BromcomRow, fields: string[]): string {
+  if (fields.length === 1 && fields[0] === ROW_HASH) return rowHash(row);
   const parts = fields.map((f) => {
     const v = row[f];
     if (!isPresent(v)) throw new Error(`Row has no value for key field ${f}`);
@@ -53,7 +67,7 @@ export function detectKeyFields(rows: BromcomRow[], singular: string): string[] 
 
 /** Validate configured key fields against real rows; returns an error message or null. */
 export function validateKeyFields(rows: BromcomRow[], fields: string[]): string | null {
-  if (rows.length === 0) return null;
+  if (rows.length === 0 || (fields.length === 1 && fields[0] === ROW_HASH)) return null;
   const cols = new Set(columnsOf(rows));
   const missing = fields.filter((f) => !cols.has(f));
   if (missing.length) return `Key field(s) ${missing.join(", ")} not in response. Real columns: ${[...cols].join(", ")}`;

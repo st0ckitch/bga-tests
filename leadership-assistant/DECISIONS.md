@@ -120,3 +120,96 @@ checked before Google sign-in is set up, `AUTH_DISABLED=true` lets anyone open t
 admin, with a "Preview: sign-in off" badge in the header. It only works while `BROMCOM_SCHOOL_ID` is
 the sandbox school (20001); with BGA's ID (17579) or no ID it is ignored and sign-in is required
 (tested). The cron route keeps its secret either way. Remove the variable once Google sign-in works.
+
+## Phase 2 - Core data
+
+**D23. Bromcom publishes its API description (answers open question "exact v2 header names and
+URL path").** `https://api.bromcomcloud.com/swagger/v2/swagger.json` is public. It gives the path
+`/v2/<Entity>`, the headers `ApplicationId` and `ApplicationSecret`, the query parameters
+`entityFilter` and `schoolId`, and the columns of every endpoint. The build container cannot reach
+Bromcom, so a temporary Railway service read it. The columns are in `docs/bromcom-v2-columns.md`
+(refresh with `node scripts/swagger-columns.mjs`). Keys, filters and the mapping use these
+documented names; each sync still records the columns actually returned, and the transform refuses
+to build a table if a mapped column is missing from them.
+
+**D24. Privacy filter before storage.** The documented `Staff`, `StaffFlatView`, `StudentFlatView`
+and `StaffAbsences` rows include bank details, salary, NI numbers, medical and illness details,
+SEN, contacts' phones and addresses, photos, ethnicity, religion, care and free-meal status. The
+spec says these are not synced, so `lib/bromcom/privacy.ts` drops them before anything is written:
+an allow-list for those four entities (new Bromcom columns are dropped by default) plus a deny
+pattern on column names for every entity. Tests list every documented sensitive column.
+
+**D25. Custom field values withheld by default (confirm).** `UserDefinedFieldsData` can hold any
+field a school created, including medical or SEN notes. Field definitions are synced; values are
+stored only for names listed in `UDF_ALLOWED_FIELDS` (empty = none). BGA should say which custom
+fields the assistant needs.
+
+**D26. Extra read-only endpoints.** Not in the spec's list but needed to link the data, all
+non-sensitive: `YearGroupSubjectClasses`, `YearGroupSubjectStudents`, `YearGroupSubjectTeachers`
+(which students and teachers are in each class), `Marks` (what each attendance mark means),
+`AssessmentGradeSetVersions`, `AssessmentAssessmentColumns`, `AssessmentTemplateColumns`,
+`AssessmentAssessmentCollections` (result -> column -> grade set, semester and lock date).
+
+**D27. Keys.** Single-ID entities use their documented ID (`studentID`, `attendanceID`,
+`resultID`, ...). Entities without one (timetable rows, link tables) use a hash of the stored row;
+a changed row becomes a new row and the next full sync removes the old one.
+
+**D28. Incremental syncs use documented date columns.** Attendance: lesson date
+(`calendarStartDate`) in the last 7 days, every 30 minutes in school hours. Cover: `coverDate`
+in the last 7 days, hourly in school hours; staff absences are few and re-read in full. Results:
+`enteredDate` in the last 14 days, every 2 hours (assumes Bromcom updates `enteredDate` when a mark
+is changed; the nightly full sync catches anything missed). Behaviour: full every 2 hours.
+Timetables and session summaries: nightly only.
+
+**D29. Scheduler on Railway (supersedes D16).** One Railway cron service calls `/api/cron/tick`
+every 30 minutes over the private network; the app decides which jobs are due (`lib/bromcom/
+schedule.ts`) and runs them in the background. Only one job runs at a time (advisory lock plus a
+"running" row, treated as crashed after 3 hours), because two full syncs of the same table could
+delete each other's rows. School hours are assumed Mon-Fri 08:00-17:00 Tbilisi (confirm). Interval
+jobs pause 02:30-05:00 around the 03:00 nightly full sync. No Vercel Pro needed.
+
+**D30. Data model.** The data layer reads only the app's own tables in the Postgres schema
+`school` (students, classes, lessons, attendance_marks, results, ...), rebuilt from the raw tables
+after each sync by `lib/bromcom/transform.ts` with the column mapping in `lib/bromcom/mapping.ts`.
+Each target table is replaced in one transaction. Rebuilding whole tables keeps it simple; if the
+full-year attendance table makes the 30-minute rebuild slow, it can switch to upserts.
+
+**D31. Interpretations to check on sandbox data (confirm).** Marked "(verify)" in mapping.ts:
+- Attendance mark meaning comes from Bromcom's `Marks` list: late if the meaning name says late
+  (or `unAuthorisedLate`), absent if `absentKeyMark` or the meaning says absent, present if
+  physically present; anything else (e.g. not required) is "other" and left out of percentages.
+  Attendance % = (present + late) / (present + late + absent). Only marks on teaching classes count
+  (tutor-group registration marks are ignored), per the BGA rule that lesson marks are used.
+- Grade scale per grade set: from its name (IGCSE/Cambridge, DP/IB, Georgian), else from its grades
+  (1-7 DP, 1-10 Georgian, A*-U Cambridge). Averages use Bromcom's grade value, per grade set only.
+- Assessment kind from the column heading ("Summative"/"Formative"); semester = result set name;
+  "signed off" = result set locked; report comments = free-text result columns.
+- Behaviour category from the event type name (positive/negative words).
+- `staffID`, `employeeID` and `teacherID` are the same person ID across endpoints.
+
+**D32. School rules (confirm).** 30% absence limit: per student per class over the period asked;
+"close" starts at 25%. Grade drop: one step in the grade set's order (by value), comparing the
+latest summative in the earlier semester with the latest one after it, same subject and grade set.
+Automatic U: any U on a summative until Bromcom's own flag for it is known. At risk: over the
+absence limit, 3+ negative behaviour events, missing summative marks, a U, or a grade drop (when a
+semester is given).
+
+**D33. Scope in the data layer.** Every data function takes a scope (all, or lists of class,
+student and staff IDs) and applies it in SQL. Asking for something outside it by ID raises
+"no access"; unfiltered questions are silently limited to the scope. A teacher sees behaviour only
+for events in their own classes; tutors see everything for their tutor group. Building scopes from
+roles is phase 3. Staff and class names can be searched by everyone (their data is still scoped);
+students outside scope are never listed, but the search says one exists.
+
+**D34. Name search.** Georgian input is transliterated with the national system (apostrophes
+dropped) plus common variants (kh/x, q/k, t/th, p/ph, ts/c, zh/j) and matched with Postgres
+trigram similarity (`pg_trgm`), minimum score 0.3. Close scores are flagged so the assistant asks
+which person was meant.
+
+**D35. Sections.** Bromcom year groups have no Primary/Secondary field, so `year_groups.section`
+is empty until BGA gives the year-to-section list (related to the HoD open question).
+
+**D36. Phase 2 sample checks.** The five sample cases (attendance, registers, marks, behaviour,
+timetable/cover/profile/risk) are verified in `tests/data.test.ts` on a fixture school built with
+the documented columns, with every expected number counted by hand from the raw rows. The same
+checks must be repeated on the real sandbox after its first sync to close phase 2.

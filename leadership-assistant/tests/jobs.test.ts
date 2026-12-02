@@ -1,0 +1,64 @@
+/** Scheduled jobs against Postgres: one job at a time, due-ness, transform after sync. */
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { Db } from "@/db";
+import { syncJobs } from "@/db/schema";
+import type { CallLogger } from "@/lib/bromcom/client";
+import { findEntity } from "@/lib/bromcom/entities";
+import { claimDueJobs, runTick } from "@/lib/bromcom/jobs";
+import type { JobDef } from "@/lib/bromcom/schedule";
+import { freshTestDb, hasTestDb } from "./helpers/db";
+import { fakeClient } from "./helpers/fakeBromcom";
+import { SANDBOX } from "./helpers/sandboxFixture";
+
+const JOB: JobDef = { name: "people-test", mode: "full", everyMinutes: 60, entities: () => ["Students", "YearGroups"].map((e) => findEntity(e)!) };
+
+describe.skipIf(!hasTestDb)("scheduled jobs", () => {
+  let db: Db;
+  const deps = () => ({ db, clientFactory: (logger: CallLogger) => fakeClient(SANDBOX, { logger }) });
+
+  beforeAll(async () => {
+    db = await freshTestDb();
+  });
+  afterAll(async () => {
+    await db?.$client.end();
+  });
+  beforeEach(async () => {
+    await db.execute(sql`truncate sync_jobs, sync_runs, bromcom_call_log restart identity`);
+  });
+
+  it("runs a due job, records it, and rebuilds the affected model tables", async () => {
+    const now = new Date("2026-12-02T10:00:00Z");
+    const { outcomes } = await runTick(deps(), now, [JOB]);
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].status).toBe("success");
+    expect(outcomes[0].transform.map((t) => [t.target, t.status])).toEqual(
+      expect.arrayContaining([
+        ["students", "built"],
+        ["year_groups", "built"],
+      ]),
+    );
+    const [job] = await db.select().from(syncJobs);
+    expect(job).toMatchObject({ job: "people-test", status: "success" });
+    // Not due again 10 minutes later.
+    expect((await runTick(deps(), new Date("2026-12-02T10:10:00Z"), [JOB])).outcomes).toEqual([]);
+  });
+
+  it("never starts while another job is running", async () => {
+    await db.insert(syncJobs).values({ job: "nightly-full", status: "running", startedAt: new Date("2026-12-02T09:50:00Z") });
+    const r = await claimDueJobs(db, new Date("2026-12-02T10:00:00Z"), [JOB]);
+    expect(r).toEqual({ claimed: [], busy: "nightly-full" });
+  });
+
+  it("ignores a running row older than 3 hours (crashed run)", async () => {
+    await db.insert(syncJobs).values({ job: "nightly-full", status: "running", startedAt: new Date("2026-12-02T06:00:00Z") });
+    const r = await claimDueJobs(db, new Date("2026-12-02T10:00:00Z"), [JOB]);
+    expect(r.claimed.map((c) => c.job.name)).toEqual(["people-test"]);
+  });
+
+  it("two ticks at the same moment claim the job once", async () => {
+    const now = new Date("2026-12-02T10:00:00Z");
+    const [a, b] = await Promise.all([claimDueJobs(db, now, [JOB]), claimDueJobs(db, now, [JOB])]);
+    expect(a.claimed.length + b.claimed.length).toBe(1);
+  });
+});

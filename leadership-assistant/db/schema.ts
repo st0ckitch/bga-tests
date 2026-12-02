@@ -48,6 +48,47 @@ export const bromcomDepartmentTeachers = rawTable("bromcom_department_teachers")
 export const bromcomCollectionExecutives = rawTable("bromcom_collection_executives");
 export const bromcomUsers = rawTable("bromcom_users");
 export const bromcomUserRoles = rawTable("bromcom_user_roles");
+export const bromcomYearGroupSubjectClasses = rawTable("bromcom_year_group_subject_classes");
+export const bromcomYearGroupSubjectStudents = rawTable("bromcom_year_group_subject_students");
+export const bromcomYearGroupSubjectTeachers = rawTable("bromcom_year_group_subject_teachers");
+
+// Timetable and cover (phase 2)
+export const bromcomTimeTable = rawTable("bromcom_time_table");
+export const bromcomStudentTimetables = rawTable("bromcom_student_timetables");
+export const bromcomPeriodStructures = rawTable("bromcom_period_structures");
+export const bromcomCalendars = rawTable("bromcom_calendars");
+export const bromcomStaffCovers = rawTable("bromcom_staff_covers");
+export const bromcomStaffAbsences = rawTable("bromcom_staff_absences");
+
+// Attendance (phase 2)
+export const bromcomAttendances = rawTable("bromcom_attendances");
+export const bromcomAttendanceSessions = rawTable("bromcom_attendance_sessions");
+export const bromcomAttendanceMarkSubcodes = rawTable("bromcom_attendance_mark_subcodes");
+export const bromcomStudentAttendanceByWeek = rawTable("bromcom_student_attendance_by_week");
+export const bromcomMarks = rawTable("bromcom_marks");
+
+// Assessment (phase 2)
+export const bromcomAssessmentMarksheets = rawTable("bromcom_assessment_marksheets");
+export const bromcomAssessmentResults = rawTable("bromcom_assessment_results");
+export const bromcomAssessmentGradeSets = rawTable("bromcom_assessment_grade_sets");
+export const bromcomAssessmentGradeSetGrades = rawTable("bromcom_assessment_grade_set_grades");
+export const bromcomAssessmentComments = rawTable("bromcom_assessment_comments");
+export const bromcomAssessmentTemplates = rawTable("bromcom_assessment_templates");
+export const bromcomAssessmentGradeSetVersions = rawTable("bromcom_assessment_grade_set_versions");
+export const bromcomAssessmentAssessmentColumns = rawTable("bromcom_assessment_assessment_columns");
+export const bromcomAssessmentAssessmentCollections = rawTable("bromcom_assessment_assessment_collections");
+export const bromcomAssessmentTemplateColumns = rawTable("bromcom_assessment_template_columns");
+
+// Behaviour (phase 2)
+export const bromcomBehaviourEventRecords = rawTable("bromcom_behaviour_event_records");
+export const bromcomBehaviourEvents = rawTable("bromcom_behaviour_events");
+export const bromcomBehaviourEventTypes = rawTable("bromcom_behaviour_event_types");
+export const bromcomStudentEventRecordTotals = rawTable("bromcom_student_event_record_totals");
+export const bromcomStudentDetentions = rawTable("bromcom_student_detentions");
+
+// Custom fields (phase 2)
+export const bromcomUserDefinedFields = rawTable("bromcom_user_defined_fields");
+export const bromcomUserDefinedFieldsData = rawTable("bromcom_user_defined_fields_data");
 
 export type RawTable = ReturnType<typeof rawTable>;
 
@@ -78,6 +119,20 @@ export const syncRuns = pgTable(
 );
 
 /** Every Bromcom API call: endpoint, filter, rows, duration. Never the secret. */
+/** One row per scheduled job run (nightly, attendance-recent, ...). Also prevents overlapping runs. */
+export const syncJobs = pgTable(
+  "sync_jobs",
+  {
+    id: serial("id").primaryKey(),
+    job: text("job").notNull(),
+    status: text("status").notNull(), // running | success | partial | failed
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    detail: jsonb("detail").$type<Record<string, unknown>>(),
+  },
+  (t) => [index("sync_jobs_job_started_idx").on(t.job, t.startedAt)],
+);
+
 export const bromcomCallLog = pgTable(
   "bromcom_call_log",
   {

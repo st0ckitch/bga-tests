@@ -1,10 +1,24 @@
+import { assessmentEntities } from "./assessment";
+import { attendanceEntities } from "./attendance";
+import { behaviourEntities } from "./behaviour";
+import { customEntities } from "./custom";
 import { peopleEntities } from "./people";
+import { timetableEntities } from "./timetable";
 import type { EntityDef, SyncGroup } from "./types";
 
 export type { EntityDef, SyncGroup };
 
-/** Phase 1 syncs people and structure. Timetable, attendance, assessment, behaviour and custom fields come in phase 2. */
-export const ALL_ENTITIES: EntityDef[] = [...peopleEntities];
+export const SYNC_GROUPS: SyncGroup[] = ["people", "timetable", "attendance", "assessment", "behaviour", "custom"];
+
+/** Every synced entity. Finance, payroll, bank, background checks, safeguarding, medical, SEN, contacts and photos are never synced. */
+export const ALL_ENTITIES: EntityDef[] = [
+  ...peopleEntities,
+  ...timetableEntities,
+  ...attendanceEntities,
+  ...assessmentEntities,
+  ...behaviourEntities,
+  ...customEntities,
+];
 
 export function entitiesInGroup(group: SyncGroup): EntityDef[] {
   return ALL_ENTITIES.filter((e) => e.group === group);
@@ -15,5 +29,5 @@ export function findEntity(name: string): EntityDef | undefined {
 }
 
 export function isSyncGroup(v: string): v is SyncGroup {
-  return ["people", "timetable", "attendance", "assessment", "behaviour", "custom"].includes(v);
+  return (SYNC_GROUPS as string[]).includes(v);
 }

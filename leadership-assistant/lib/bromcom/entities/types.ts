@@ -15,4 +15,14 @@ export interface EntityDef {
   keyFields?: string[];
   /** Singular noun used for key auto-detection ("Students" -> "Student" -> StudentId). */
   singular: string;
+  /**
+   * entityFilter for an incremental run ("last 7 days", "changed since"). Needs a real date column,
+   * so it stays undefined until the column is confirmed on the sandbox (DECISIONS.md D24).
+   */
+  incrementalFilter?: (since: Date) => string;
+  /**
+   * What an incremental run does while incrementalFilter is undefined: "full" re-reads everything
+   * (fine for small tables), "skip" does nothing (tables too large to re-read every 30 minutes).
+   */
+  incrementalFallback?: "full" | "skip";
 }

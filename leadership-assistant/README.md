@@ -4,7 +4,7 @@ Web chat app where BGA staff ask questions in plain language and get answers, ta
 Bromcom data. Bromcom is synced into Postgres; the AI queries Postgres, never Bromcom directly.
 
 Stack: Next.js 16 (App Router, TypeScript), Tailwind 4, Postgres + Drizzle, Auth.js (Google, @bga.ge only),
-Claude API (phase 3), Vercel + Vercel Cron. Assumptions are listed in [DECISIONS.md](DECISIONS.md).
+Claude API (phase 3), hosted on Railway (app + Postgres). Assumptions are listed in [DECISIONS.md](DECISIONS.md).
 
 ## Build status
 
@@ -100,14 +100,18 @@ What the tests cover in phase 1:
   curl -H "Authorization: Bearer $CRON_SECRET" "https://<domain>/api/cron/sync?group=people"
   ```
 
-## Deploy to Vercel
+## Deploy (Railway)
 
-1. Import the repo in Vercel and set **Root Directory** to `leadership-assistant`.
-2. The database is Railway Postgres (project `bga-assistant`, EU). Set `DATABASE_URL` to its
-   connection URL (the public one if the app runs outside Railway; see DECISIONS.md D20).
-3. Add every variable from `.env.example` in Vercel env settings (never commit them). Set
-   `CRON_SECRET`; Vercel Cron sends it automatically as a bearer token.
-4. Run `npm run db:migrate` against the production database once (and after each new migration).
-5. Add the custom domain (for example `assistant.bga.ge`) and its Google OAuth redirect URI.
+The app and its database run in the Railway project `bga-assistant` (EU region): service
+`assistant` (this folder) and `Postgres`. See DECISIONS.md D20-D21.
+
+- Pushing to the deployed branch redeploys the app. Migrations run automatically before each release
+  (`npm run db:migrate` as the pre-deploy command).
+- `DATABASE_URL` is a reference to the Postgres service (`${{Postgres.DATABASE_URL}}`), so it uses the
+  private network. `AUTH_SECRET` and `CRON_SECRET` are set in Railway.
+- Still to add in the `assistant` service variables: `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`,
+  `ADMIN_EMAILS`, and the `BROMCOM_*` values (path, header names, app ID and secret).
+- Google OAuth redirect URI for the Railway domain:
+  `https://<railway-domain>/api/auth/callback/google`.
 
 Switching from the sandbox to BGA (phase 5) is only `BROMCOM_SCHOOL_ID=17579` plus the BGA-granted app secret.

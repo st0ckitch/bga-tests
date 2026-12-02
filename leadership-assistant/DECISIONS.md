@@ -104,3 +104,13 @@ Supabase: project `bga-assistant`, official Postgres template, region Amsterdam 
 Its `DATABASE_URL` is a private Railway address, reachable only from services inside that project.
 No public endpoint has been opened yet: a public TCP proxy is only needed if the app runs outside
 Railway (for example on Vercel), and that depends on where the app is hosted.
+
+**D21. App hosted on Railway too (user decision, 2 Dec 2026).** Instead of Vercel, the app runs as
+the `assistant` service in the same Railway project as the database, so it reaches Postgres over
+Railway's private network and the database has no public endpoint. Settings: root directory
+`/leadership-assistant`, start `npm start`, pre-deploy `npm run db:migrate` (tables are created or
+updated before every release), health check `/api/health`, redeploys only when files under
+`leadership-assistant/` change. It deploys from the branch `claude/blissful-cerf-koou2x` until the
+work is merged. `AUTH_SECRET` and `CRON_SECRET` were generated randomly and set only in Railway.
+Scheduled syncs will run as Railway cron services calling `/api/cron/sync` (phase 2), which also
+removes the Vercel Pro question in D16. `vercel.json` is kept only in case the app moves to Vercel.

@@ -168,4 +168,9 @@ The app and its database run in the Railway project `bga-assistant` (EU region):
 - Google OAuth redirect URI for the Railway domain:
   `https://<railway-domain>/api/auth/callback/google`.
 
-Switching from the sandbox to BGA (phase 5) is only `BROMCOM_SCHOOL_ID=17579` plus the BGA-granted app secret.
+Switching from the sandbox to BGA (phase 5) is `BROMCOM_SCHOOL_ID=17579` with Google sign-in configured
+(preview mode switches off for BGA's school). The app clears all Bromcom-derived data before the first
+sync of a different school (DECISIONS D50). As of 2 Dec 2026 Bromcom's API answers HTTP 500 for school
+17579 while the sandbox works; the cause is on Bromcom's side (BGA runs on the international `mis-gt`
+instance, DECISIONS D51) and is raised with Bromcom partner support. The Railway cron service
+`bromcom-diag` probes both schools hourly: switch only once it logs 200 for 17579.

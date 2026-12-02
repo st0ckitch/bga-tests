@@ -309,6 +309,24 @@ for school 20001 succeed. With no or wrong credentials school 17579 answers 401 
 a school the app is not installed at (99999999) answers 401, not 500: the failure happens after
 authorisation, inside Bromcom's per-school data access. Not caused by our client, scopes (Get is
 granted on these endpoints), lawful basis (endpoints with no personal data fail too) or the app
-version. Raised with Bromcom partner support; a Railway cron service (`bromcom-diag`) probes
+version. A support ticket goes to Bromcom through the Partner Portal; a Railway cron service (`bromcom-diag`) probes
 YearGroups for both schools hourly and logs the status, so the moment it starts working is recorded.
 The app stays on the sandbox until the probe succeeds.
+
+**D51a. What the research found (2 Dec 2026).** BGA's MIS is served at `mis-gt.bromcomcloud.com`,
+not at `cloudmis.bromcom.com` like UK schools. Certificate records for `bromcomcloud.com` show a
+family of per-country MIS hosts (`mis-be`, `mis-bn`, `mis-ch`, `mis-cy`, `mis-de`, `mis-dz`,
+`mis-es`, `mis-fk`, `mis-gi`, `mis-gt`, `mis-it`, `mis-nl`, `mis-sa`, `mis-int01` to `mis-int06`),
+which fits Bromcom's international business (the Ministry of Defence schools overseas and a separate
+"International Cloud" status page at `international-status.bromcomcloud.com`). The Partner API has a
+single host, `api.bromcomcloud.com`; no regional variant is registered (only `api-master`,
+`api-regression`, `api-scrum`, `api-kanban` and `api-staging` exist), and the UK status page lists
+"Bromcom MIS REST API" among the UK platform's components. The MIS hosts expose no API of their own:
+`/v2/...`, `/api/v2/...` and `/swagger/...` on `mis-gt.bromcomcloud.com` answer 404 exactly as on
+`cloudmis.bromcom.com`, so there is no per-instance endpoint to point the client at. Bromcom's public
+partner documentation (archived "Partner Portal REST APIs" page) says nothing about international
+schools. Reading: the API authenticates the app and recognises school 17579 (wrong credentials or an
+unregistered school give 401), then fails to reach that school's data, which lives on the
+international instance. No setting on our side changes this. The ticket asks Bromcom to enable the
+Partner API for school 17579 on the `mis-gt` instance, or to name the API host that serves it. Until
+then the app stays on the sandbox and the hourly probe keeps watching.

@@ -103,7 +103,8 @@ What the tests cover in phase 1:
 ## Deploy to Vercel
 
 1. Import the repo in Vercel and set **Root Directory** to `leadership-assistant`.
-2. Create the Postgres database in an EU region and set `DATABASE_URL`.
+2. The database is Railway Postgres (project `bga-assistant`, EU). Set `DATABASE_URL` to its
+   connection URL (the public one if the app runs outside Railway; see DECISIONS.md D20).
 3. Add every variable from `.env.example` in Vercel env settings (never commit them). Set
    `CRON_SECRET`; Vercel Cron sends it automatically as a bearer token.
 4. Run `npm run db:migrate` against the production database once (and after each new migration).

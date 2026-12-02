@@ -98,3 +98,9 @@ data protection lead" until BGA gives a name or address (confirm).
 **D19. Tests use a real Postgres.** Sync and user tests run against a real database
 (`DATABASE_URL_TEST`), not mocks, and are skipped when it is not set. Column names in test fixtures
 (`StudentId`, `WorkMail`, ...) are placeholders for the tests only, not claims about Bromcom.
+
+**D20. Database on Railway (user decision, 2 Dec 2026).** Postgres runs on Railway instead of Neon or
+Supabase: project `bga-assistant`, official Postgres template, region Amsterdam (EU), 50 GB volume.
+Its `DATABASE_URL` is a private Railway address, reachable only from services inside that project.
+No public endpoint has been opened yet: a public TCP proxy is only needed if the app runs outside
+Railway (for example on Vercel), and that depends on where the app is hosted.

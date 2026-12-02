@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx scripts/migrate.ts",
+    "db:migrate": "node scripts/migrate.mjs",
     "sync": "tsx scripts/sync.ts",
     "bromcom:inspect": "tsx scripts/inspect.ts"
   },

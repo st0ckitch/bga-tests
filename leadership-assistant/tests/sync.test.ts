@@ -157,3 +157,29 @@ describe.skipIf(!hasTestDb)("sync runner (Postgres)", () => {
     expect(run.columns).toContain("bankAccountNumber");
   });
 });
+
+describe.skipIf(!hasTestDb)("windowed full sync of large date-based tables", () => {
+  it("reads only the window and removes missing rows only inside it", async () => {
+    const { freshTestDb } = await import("./helpers/db");
+    const { planEntityRead } = await import("@/lib/bromcom/sync");
+    const { bromcomAttendances } = await import("@/db/schema");
+    const db = await freshTestDb();
+    const def = findEntity("Attendances")!;
+    const now = new Date("2026-12-02T10:00:00Z");
+    expect(planEntityRead(def, { mode: "full", now })).toMatchObject({
+      filter: "CONVERT(DATE,calendarStartDate) >= '2026-09-01' AND CONVERT(DATE,calendarStartDate) <= '2026-12-03'",
+      window: { column: "calendarStartDate", from: "2026-09-01", to: "2026-12-03" },
+    });
+    const mark = (id: number, date: string) => ({ attendanceID: id, studentID: 1, mark: "/", calendarStartDate: `${date}T09:00:00` });
+    const deps = (data: Record<string, Record<string, unknown>[]>) => ({ db, clientFactory: (logger: CallLogger) => fakeClient(data, { logger, pageSize: 2 }) });
+    // Last year's mark (outside the window) was stored earlier.
+    await syncEntity(deps({ Attendances: [mark(1, "2026-03-10")] }), def, { mode: "incremental", filter: "x = 1" });
+    await syncEntity(deps({ Attendances: [mark(2, "2026-11-02"), mark(3, "2026-11-03"), mark(4, "2026-11-04")] }), def, { mode: "full", now });
+    // Mark 3 was removed in Bromcom; the fake API returns only window rows.
+    const r = await syncEntity(deps({ Attendances: [mark(2, "2026-11-02"), mark(4, "2026-11-04")] }), def, { mode: "full", now });
+    expect(r).toMatchObject({ status: "success", rowsDeleted: 1 });
+    const ids = (await db.select({ id: bromcomAttendances.id }).from(bromcomAttendances)).map((x) => x.id).sort();
+    expect(ids).toEqual(["1", "2", "4"]);
+    await db.$client.end();
+  });
+});

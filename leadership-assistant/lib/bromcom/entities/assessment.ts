@@ -8,7 +8,7 @@ const g = "assessment" as const;
 
 export const assessmentEntities: EntityDef[] = [
   { entity: "AssessmentMarksheets", group: g, table: s.bromcomAssessmentMarksheets, singular: "AssessmentMarksheet", keyFields: ["marksheetID"] },
-  { entity: "AssessmentResults", group: g, table: s.bromcomAssessmentResults, singular: "AssessmentResult", keyFields: ["resultID"], incrementalFilter: sinceDate("enteredDate") },
+  { entity: "AssessmentResults", group: g, table: s.bromcomAssessmentResults, singular: "AssessmentResult", keyFields: ["resultID"], incrementalFilter: sinceDate("enteredDate"), pageSize: 10000 },
   { entity: "AssessmentGradeSets", group: g, table: s.bromcomAssessmentGradeSets, singular: "AssessmentGradeSet", keyFields: ["gradeSetID"] },
   { entity: "AssessmentGradeSetGrades", group: g, table: s.bromcomAssessmentGradeSetGrades, singular: "AssessmentGradeSetGrade", keyFields: ["gradeSetGradeID"] },
   { entity: "AssessmentComments", group: g, table: s.bromcomAssessmentComments, singular: "AssessmentComment", keyFields: ["commentID"] },

@@ -2,12 +2,13 @@
  * Sync runner: Bromcom -> raw Postgres tables. Upsert by Bromcom ID, synced_at, one sync_runs row
  * per entity per run, every API call logged to bromcom_call_log.
  */
-import { count, eq, ne, sql } from "drizzle-orm";
+import { and, count, eq, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { bromcomCallLog, syncRuns } from "@/db/schema";
 import type { BromcomClient, BromcomRow, CallLogger } from "./client";
 import { entitiesInGroup, type EntityDef, type SyncGroup } from "./entities";
 import { detectKeyFields, keyOf, validateKeyFields } from "./keys";
+import { windowFilter, windowFor } from "./entities/filters";
 import { filterColumns, rowAllowed } from "./privacy";
 
 export type SyncMode = "full" | "incremental";
@@ -36,6 +37,8 @@ const DELETE_GUARD_RATIO = 0.5;
 const COUNT_DROP_WARN_RATIO = 0.9;
 
 export interface SyncOptions {
+  /** Clock for date windows (tests). */
+  now?: Date;
   mode?: SyncMode;
   /** Start of the window for incremental runs (e.g. 7 days ago). */
   since?: Date;
@@ -47,15 +50,21 @@ export interface SyncOptions {
  * Decide how an entity is read. Incremental runs need a confirmed date column (incrementalFilter);
  * until then they fall back to a full read or are skipped, per the entity's incrementalFallback.
  */
-export function planEntityRead(def: EntityDef, opts: SyncOptions): { mode: SyncMode; filter?: string } | { skip: string } {
+export type ReadPlan = { mode: SyncMode; filter?: string; window?: { column: string; from: string; to: string } } | { skip: string };
+
+export function planEntityRead(def: EntityDef, opts: SyncOptions): ReadPlan {
   const mode = opts.mode ?? "full";
   if (opts.filter) return { mode, filter: opts.filter };
+  if (mode === "full" && def.fullWindow) {
+    const win = windowFor(def.fullWindow, opts.now ?? new Date());
+    return { mode, filter: windowFilter(def.fullWindow.column, win), window: { column: def.fullWindow.column, ...win } };
+  }
   if (mode === "full") return { mode };
   if (def.incrementalFilter) return { mode, filter: def.incrementalFilter(opts.since ?? new Date(Date.now() - 7 * 86400_000)) };
   if ((def.incrementalFallback ?? "full") === "skip") {
     return { skip: `incremental filter for ${def.entity} not configured yet (needs its date column); covered by the nightly full sync` };
   }
-  return { mode: "full" };
+  return planEntityRead(def, { ...opts, mode: "full" });
 }
 
 export async function syncEntity(deps: SyncDeps, def: EntityDef, opts: SyncOptions | SyncMode = {}): Promise<SyncResult> {
@@ -64,7 +73,7 @@ export async function syncEntity(deps: SyncDeps, def: EntityDef, opts: SyncOptio
   if ("skip" in plan) {
     return { entity: def.entity, runId: 0, status: "skipped", rowsFetched: 0, rowsUpserted: 0, rowsDeleted: 0, keyFields: null, warning: plan.skip };
   }
-  const { mode, filter } = plan;
+  const { mode, filter, window } = "window" in plan ? plan : { ...plan, window: undefined };
   const table = def.table;
   const [run] = await db
     .insert(syncRuns)
@@ -83,45 +92,56 @@ export async function syncEntity(deps: SyncDeps, def: EntityDef, opts: SyncOptio
 
   let rowsFetched = 0;
   try {
-    const rows: BromcomRow[] = [];
+    // Rows inside the window (or the whole table) before this run, for the delete guard.
+    const inWindow = window ? sql`left(${table.data}->>${window.column}, 10) between ${window.from} and ${window.to}` : sql`true`;
+    const [{ value: previousCount }] = await db.select({ value: count() }).from(table).where(inWindow);
+
     const seenColumns = new Set<string>();
     let pages = 0;
-    for await (const page of client.pages(def.entity, { filter })) {
+    let rowsUpserted = 0;
+    let keyFields: string[] | null = def.keyFields ?? null;
+
+    const upsert = async (rows: BromcomRow[]) => {
+      for (let i = 0; i < rows.length; i += BATCH) {
+        // One row per key in a batch (identical rows share a row-hash key).
+        const byId = new Map(rows.slice(i, i + BATCH).map((r) => [keyOf(r, keyFields!), r]));
+        const batch = [...byId].map(([id, data]) => ({ id, data, syncRunId: runId }));
+        await db
+          .insert(table)
+          .values(batch)
+          .onConflictDoUpdate({ target: table.id, set: { data: sql`excluded.data`, syncedAt: sql`now()`, syncRunId: sql`excluded.sync_run_id` } });
+        rowsUpserted += batch.length;
+      }
+    };
+
+    // Known keys: write each page as it arrives (large tables never sit in memory).
+    // Unknown keys: collect everything first to detect a unique key.
+    const pending: BromcomRow[] = [];
+    for await (const page of client.pages(def.entity, { filter, pageSize: def.pageSize })) {
+      const rows: BromcomRow[] = [];
       for (const raw of page.rows) {
         for (const k of Object.keys(raw)) seenColumns.add(k);
         // Sensitive columns and rows are dropped here, before anything is stored (privacy.ts).
         if (rowAllowed(def.entity, raw)) rows.push(filterColumns(def.entity, raw));
       }
+      rowsFetched += rows.length;
       pages++;
-    }
-    rowsFetched = rows.length;
-    // Every column Bromcom returned (names only), so the admin page shows the real column list.
-    const columns = [...seenColumns];
-
-    let keyFields: string[] | null = def.keyFields ?? null;
-    if (keyFields) {
-      const problem = validateKeyFields(rows, keyFields);
-      if (problem) throw new Error(problem);
-    } else {
-      keyFields = detectKeyFields(rows, def.singular);
-      if (!keyFields && rows.length) {
-        throw new Error(`Could not detect a unique key for ${def.entity}; set keyFields in the entity registry. Columns: ${columns.join(", ")}`);
+      if (keyFields) {
+        const problem = validateKeyFields(rows, keyFields);
+        if (problem) throw new Error(problem);
+        await upsert(rows);
+      } else {
+        pending.push(...rows);
       }
     }
-
-    const [{ value: previousCount }] = await db.select({ value: count() }).from(table);
-
-    let rowsUpserted = 0;
-    for (let i = 0; i < rows.length; i += BATCH) {
-      const batch = rows.slice(i, i + BATCH).map((r) => ({ id: keyOf(r, keyFields!), data: r, syncRunId: runId }));
-      await db
-        .insert(table)
-        .values(batch)
-        .onConflictDoUpdate({
-          target: table.id,
-          set: { data: sql`excluded.data`, syncedAt: sql`now()`, syncRunId: sql`excluded.sync_run_id` },
-        });
-      rowsUpserted += batch.length;
+    // Every column Bromcom returned (names only), so the admin page shows the real column list.
+    const columns = [...seenColumns];
+    if (!keyFields) {
+      keyFields = detectKeyFields(pending, def.singular);
+      if (!keyFields && pending.length) {
+        throw new Error(`Could not detect a unique key for ${def.entity}; set keyFields in the entity registry. Columns: ${columns.join(", ")}`);
+      }
+      if (keyFields) await upsert(pending);
     }
 
     const warnings: string[] = [];
@@ -137,7 +157,7 @@ export async function syncEntity(deps: SyncDeps, def: EntityDef, opts: SyncOptio
       if (guardTripped || (rowsFetched === 0 && previousCount > 0)) {
         warnings.push("Rows not returned by Bromcom were kept (safety guard: too large a drop in one run).");
       } else {
-        const deleted = await db.delete(table).where(ne(table.syncRunId, runId)).returning({ id: table.id });
+        const deleted = await db.delete(table).where(and(ne(table.syncRunId, runId), inWindow)).returning({ id: table.id });
         rowsDeleted = deleted.length;
       }
     }

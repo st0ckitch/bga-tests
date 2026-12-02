@@ -12,10 +12,10 @@ import type { EntityDef } from "./types";
 const g = "attendance" as const;
 
 export const attendanceEntities: EntityDef[] = [
-  { entity: "Attendances", group: g, table: s.bromcomAttendances, singular: "Attendance", keyFields: ["attendanceID"], incrementalFilter: sinceDate("calendarStartDate") },
+  { entity: "Attendances", group: g, table: s.bromcomAttendances, singular: "Attendance", keyFields: ["attendanceID"], incrementalFilter: sinceDate("calendarStartDate"), pageSize: 5000, fullWindow: { column: "calendarStartDate", from: "schoolYear", daysAhead: 1 } },
   { entity: "AttendanceSessions", group: g, table: s.bromcomAttendanceSessions, singular: "AttendanceSession", keyFields: [ROW_HASH], incrementalFallback: "skip" },
   { entity: "AttendanceMarkSubcodes", group: g, table: s.bromcomAttendanceMarkSubcodes, singular: "AttendanceMarkSubcode", keyFields: ["markSubCodeID"] },
-  { entity: "StudentAttendanceByWeek", group: g, table: s.bromcomStudentAttendanceByWeek, singular: "StudentAttendanceByWeek", keyFields: ["studentID", "startDate"], incrementalFallback: "skip" },
+  { entity: "StudentAttendanceByWeek", group: g, table: s.bromcomStudentAttendanceByWeek, singular: "StudentAttendanceByWeek", keyFields: ["studentID", "startDate"], incrementalFallback: "skip", pageSize: 10000 },
   // Not in the spec's list; says what each mark means (present / late / absent) (D31).
   { entity: "Marks", group: g, table: s.bromcomMarks, singular: "Mark", keyFields: [ROW_HASH] },
 ];

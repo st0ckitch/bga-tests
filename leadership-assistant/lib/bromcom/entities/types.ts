@@ -25,4 +25,11 @@ export interface EntityDef {
    * (fine for small tables), "skip" does nothing (tables too large to re-read every 30 minutes).
    */
   incrementalFallback?: "full" | "skip";
+  /** Smaller pages for slow, wide or very large endpoints, so each request stays well inside the 30 s timeout. */
+  pageSize?: number;
+  /**
+   * For very large date-based tables: a full sync reads only this date window, and removes rows
+   * Bromcom no longer returns only inside it (older history is kept).
+   */
+  fullWindow?: { column: string; from: "schoolYear" | { daysBack: number }; daysAhead: number };
 }

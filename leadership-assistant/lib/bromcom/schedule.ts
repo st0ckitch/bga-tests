@@ -60,7 +60,7 @@ function inNightlyWindow(d: Date): boolean {
 const SLACK_MS = 3 * 60_000;
 
 export function dueJobs(now: Date, lastStarted: Record<string, Date | undefined>, jobs: JobDef[] = JOBS): JobDef[] {
-  return jobs.filter((job) => {
+  const due = jobs.filter((job) => {
     const last = lastStarted[job.name];
     if (job.dailyAt) {
       const today = tbilisiInstant(now, job.dailyAt.hour, job.dailyAt.minute);
@@ -73,4 +73,7 @@ export function dueJobs(now: Date, lastStarted: Record<string, Date | undefined>
     }
     return false;
   });
+  // A due full sync already covers everything the interval jobs would read: run it alone.
+  const daily = due.filter((j) => j.dailyAt);
+  return daily.length ? daily : due;
 }

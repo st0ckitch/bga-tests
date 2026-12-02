@@ -10,10 +10,11 @@ const g = "people" as const;
 
 export const peopleEntities: EntityDef[] = [
   { entity: "Students", group: g, table: s.bromcomStudents, singular: "Student", keyFields: ["studentID"] },
-  { entity: "StudentFlatView", group: g, table: s.bromcomStudentFlatView, singular: "Student", keyFields: ["studentID"] },
+  // About 250 columns: the sandbox took ~30 s for one 4,000-row page, so read it in pages of 500.
+  { entity: "StudentFlatView", group: g, table: s.bromcomStudentFlatView, singular: "Student", keyFields: ["studentID"], pageSize: 500 },
   { entity: "StudentCurrentClass", group: g, table: s.bromcomStudentCurrentClass, singular: "StudentCurrentClass", keyFields: [ROW_HASH] },
   { entity: "Staff", group: g, table: s.bromcomStaff, singular: "Staff", keyFields: ["staffID"] },
-  { entity: "StaffFlatView", group: g, table: s.bromcomStaffFlatView, singular: "Staff", keyFields: ["employeeID"] },
+  { entity: "StaffFlatView", group: g, table: s.bromcomStaffFlatView, singular: "Staff", keyFields: ["employeeID"], pageSize: 500 },
   { entity: "YearGroups", group: g, table: s.bromcomYearGroups, singular: "YearGroup", keyFields: ["yearGroupID"] },
   { entity: "Classes", group: g, table: s.bromcomClasses, singular: "Class", keyFields: ["classID"] },
   { entity: "SubjectClasses", group: g, table: s.bromcomSubjectClasses, singular: "SubjectClass", keyFields: [ROW_HASH] },

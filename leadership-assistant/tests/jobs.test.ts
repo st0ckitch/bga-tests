@@ -74,3 +74,16 @@ describe.skipIf(!hasTestDb)("restart", () => {
     await db.$client.end();
   });
 });
+
+describe.skipIf(!hasTestDb)("retries", () => {
+  it("a failed nightly run is retried on the next tick the same day", async () => {
+    const { freshTestDb } = await import("./helpers/db");
+    const db = await freshTestDb();
+    const nightly: JobDef = { name: "nightly-test", mode: "full", dailyAt: { hour: 3, minute: 0 }, entities: () => [] };
+    await db.insert(syncJobs).values({ job: "nightly-test", status: "failed", startedAt: new Date("2026-12-02T08:00:00Z") });
+    expect((await claimDueJobs(db, new Date("2026-12-02T08:30:00Z"), [nightly])).claimed).toHaveLength(1);
+    await db.update(syncJobs).set({ status: "success" });
+    expect((await claimDueJobs(db, new Date("2026-12-02T09:00:00Z"), [nightly])).claimed).toHaveLength(0);
+    await db.$client.end();
+  });
+});

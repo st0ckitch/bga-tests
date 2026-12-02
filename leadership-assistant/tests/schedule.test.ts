@@ -25,7 +25,7 @@ describe("schedule", () => {
   });
 
   it("a fresh install runs the full sync on the first tick", () => {
-    expect(names(at("2026-12-02T10:00:00Z"))).toContain("nightly-full");
+    expect(names(at("2026-12-02T10:00:00Z"))).toEqual(["nightly-full"]); // alone: it covers the rest
   });
 
   it("attendance every 30 minutes and cover every hour, only in school hours", () => {
@@ -60,6 +60,7 @@ describe("incremental reads", () => {
     expect(planEntityRead(findEntity("Attendances")!, { mode: "incremental", since })).toEqual({ mode: "incremental", filter: "CONVERT(DATE,calendarStartDate) >= '2026-11-25'" });
     expect(planEntityRead(findEntity("StaffAbsences")!, { mode: "incremental", since })).toEqual({ mode: "full" });
     expect(planEntityRead(findEntity("TimeTable")!, { mode: "incremental", since })).toHaveProperty("skip");
-    expect(planEntityRead(findEntity("Attendances")!, { mode: "full" })).toEqual({ mode: "full" });
+    expect(planEntityRead(findEntity("Attendances")!, { mode: "full", now: since })).toMatchObject({ mode: "full", window: { from: "2026-09-01" } });
+    expect(planEntityRead(findEntity("Students")!, { mode: "full" })).toEqual({ mode: "full" });
   });
 });

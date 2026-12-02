@@ -213,3 +213,69 @@ is empty until BGA gives the year-to-section list (related to the HoD open quest
 timetable/cover/profile/risk) are verified in `tests/data.test.ts` on a fixture school built with
 the documented columns, with every expected number counted by hand from the raw rows. The same
 checks must be repeated on the real sandbox after its first sync to close phase 2.
+
+## Phase 3 - Chat
+
+**D37. Model and request settings.** `ANTHROPIC_MODEL` (default `claude-opus-5-5`), effort from
+`ANTHROPIC_EFFORT` (default `medium`; thinking is always on for this model). Every request enables
+the API's server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`):
+if the model's safety filter declines a normal school question, the API retries it on a fallback
+model in the same call. Answers stream to the browser as they are written.
+
+**D38. Own tool loop.** The app runs the tool loop itself (not the SDK tool runner) so that every
+tool call gets the user's scope from the server, errors become plain "no access" / "bad input"
+results, and each call is written to the audit log. At most 10 rounds of tool calls per question.
+
+**D39. run_query sandbox.** Free-form SQL runs as the database role `assistant_reader`, which can
+only read the views in schema `scoped`. Each view filters rows by a scope row that the server writes
+for its own connection (keyed by backend pid) in a transaction that is always rolled back; the role
+cannot read or change that row. No scope row means no rows. A guard accepts only one SELECT
+(no writes, no `SET`, no `set_config`, no dollar quoting, no other schemas), with a 200-row limit and a
+5-second timeout. Tests try to escape it in several ways.
+
+**D40. Scope from roles.** Teacher and tutor roles come from Bromcom data (classes taught, tutor
+group); HoD (`subjectIds` or `departmentIds`), head of section (`yearGroupIds`) and SLT/principal/admin
+come from `user_roles`, set by an admin (admin page in phase 4). The scope is the union of all roles.
+Admins (and preview mode) can "view as" a staff member to test what they see; viewing as never
+grants admin. The prompt gets a one-line summary of the scope (class names only).
+
+**D41. Conversation history.** Earlier turns are sent as plain text: the question, the answer and a
+short note of the data used (tool names and inputs), at most the last 8 turns. Within a turn the
+history is append-only. Old reasoning blocks are never replayed, which the API allows and which
+keeps follow-ups ("and for Year 9?") cheap.
+
+**D42. "How I got this" is written by the server** from the tools that actually ran (source,
+filters with names, date range, row count), not by the model, so it cannot be wrong or invented.
+
+**D43. Tables and charts.** Results with more than 5 rows are shown as a sortable table (the model
+can choose with `show_table`; otherwise the app shows the last long result). Trends use
+`create_chart` (Recharts). "Download Excel" comes with phase 4.
+
+**D44. Limits and cost.** 60 questions per user per hour (`RATE_LIMIT_PER_HOUR`) and a daily cost
+cap for the whole app, default USD 25 (`DAILY_COST_CAP_USD`, Tbilisi day). Each audit row stores
+tokens and cost (Opus 5.5 prices: $4 / $20 per million input/output tokens, cache reads $0.20).
+Measured on the fixture school: about 3-15 s and $0.01-0.05 per question with a warm cache. The admin
+alert for the cap comes with phase 4.
+
+**D45. Golden questions.** 49 questions in `tests/golden/questions.ts` (attendance, registers,
+marks, behaviour, profiles, cover, Georgian, guardrails, a teacher, a tutor, a HoD) with expected
+values counted by hand on the fixture school, plus 10 attempts by a teacher to get another
+teacher's class (direct, indirect, raw SQL, prompt injection, Georgian). The leak check reads the
+rows every tool returned, not just the answer text. Run with `RUN_GOLDEN=1 npx vitest run
+tests/golden.test.ts` (live model, about $2). A second set with expected numbers on the real
+sandbox is added once its data is checked.
+
+**D46. API key.** The Anthropic key is stored only as the `ANTHROPIC_API_KEY` Railway variable and
+in a git-ignored `.env.local` for running the golden questions. It was shared in a chat, so it
+should be replaced with a new key before the BGA pilot.
+
+**D47. Sync tuning from the first sandbox run.** The sandbox is large (3,919 students, 7,574 classes).
+`StudentFlatView` took about 30 s per 4,000-row page and hit the timeout once, so the wide
+`StudentFlatView` and `StaffFlatView` endpoints are read in pages of 500. `TimeTable` timed out
+outright, so very large date-based tables are read in pages of 5,000 and for a date window: timetable
+from 1 September to 4 weeks ahead, attendance and cover for the school year so far, student
+timetables for last week to two weeks ahead (not used by the data model yet). A full sync removes
+missing rows only inside its window, so older history is kept. Entities with known keys are written
+page by page instead of held in memory. Default page size on Railway is 10,000
+(`BROMCOM_PAGE_SIZE`). When the nightly full sync is due it runs alone, since it covers what the
+interval jobs read; a failed or interrupted job is retried on the next tick.

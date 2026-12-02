@@ -1,0 +1,213 @@
+/** Phase 3 without the live model: scope building, tool access, and the chat loop with a scripted model. */
+import type Anthropic from "@anthropic-ai/sdk";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { Db } from "@/db";
+import { auditLog } from "@/db/schema";
+import { checkLimits, loadChat, runTurn, type ChatEvent, type StreamFn } from "@/lib/ai/chat";
+import { executeTool, TOOL_DEFINITIONS, type ToolContext } from "@/lib/ai/tools";
+import { buildScope, describeScope, type ScopeInfo } from "@/lib/auth/scope";
+import { hasTestDb } from "./helpers/db";
+import { fixtureDb } from "./helpers/fixtureDb";
+
+type Block = Anthropic.Beta.BetaContentBlock;
+const msg = (content: Block[], stop: string): Anthropic.Beta.BetaMessage =>
+  ({ id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content, stop_reason: stop, usage: { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 1000, cache_creation_input_tokens: 0 } }) as unknown as Anthropic.Beta.BetaMessage;
+const text = (t: string) => ({ type: "text", text: t, citations: null }) as unknown as Block;
+const toolUse = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input }) as unknown as Block;
+
+/** A fake model that replays scripted responses and records each request. */
+function scripted(responses: Anthropic.Beta.BetaMessage[], requests: Anthropic.Beta.MessageCreateParamsStreaming[] = []): StreamFn {
+  let i = 0;
+  return (params) => {
+    requests.push(structuredClone(params));
+    const m = responses[i++];
+    const cbs: ((d: string) => void)[] = [];
+    return {
+      onText: (cb) => void cbs.push(cb),
+      final: async () => {
+        for (const b of m.content) if (b.type === "text") cbs.forEach((cb) => cb(b.text));
+        return m;
+      },
+    };
+  };
+}
+
+describe("tool definitions", () => {
+  it("are valid, unique and stable", () => {
+    const names = TOOL_DEFINITIONS.map((t) => t.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(expect.arrayContaining(["find_student", "find_class", "find_staff", "get_my_context", "get_attendance", "get_assessment_results", "get_missing_marks", "get_missing_registers", "get_behaviour", "get_timetable", "get_cover", "get_student_profile", "get_students_at_risk", "run_query", "create_chart", "show_table"]));
+    for (const t of TOOL_DEFINITIONS) {
+      expect(t.input_schema.type).toBe("object");
+      expect(t.input_schema).not.toHaveProperty("$schema");
+      expect(JSON.stringify(t.input_schema)).not.toMatch(/scope|classIds|staffIds/i);
+    }
+  });
+});
+
+describe.skipIf(!hasTestDb)("phase 3 with the fixture school", () => {
+  let db: Db;
+  let tamar: ScopeInfo, david: ScopeInfo, hod: ScopeInfo, section: ScopeInfo, slt: ScopeInfo, nobody: ScopeInfo;
+  const ctx = (info: ScopeInfo): ToolContext => ({ db, info, today: "2026-12-02", results: [], display: [] });
+
+  beforeAll(async () => {
+    db = await fixtureDb();
+    tamar = await buildScope(db, { staffId: "501", roles: [] });
+    david = await buildScope(db, { staffId: "502", roles: [] });
+    hod = await buildScope(db, { staffId: "503", roles: [{ role: "hod", scope: { subjectIds: ["10"] } }] });
+    section = await buildScope(db, { staffId: null, roles: [{ role: "head_of_section", scope: { yearGroupIds: ["9"] } }] });
+    slt = await buildScope(db, { staffId: null, roles: [{ role: "slt", scope: {} }] });
+    nobody = await buildScope(db, { staffId: null, roles: [] });
+  });
+  afterAll(async () => {
+    await db?.$client.end();
+  });
+  beforeEach(async () => {
+    await db.execute(sql`truncate chats, chat_turns, audit_log cascade`);
+  });
+
+  describe("scope from roles and data", () => {
+    it("teacher and tutor roles come from Bromcom data", () => {
+      expect(tamar.roles.sort()).toEqual(["teacher", "tutor"]);
+      expect(tamar.scope).toEqual({ classIds: ["1001"], studentIds: expect.arrayContaining(["101", "102"]), staffIds: ["501"] });
+      expect(david.scope).toEqual({ classIds: ["1002"], studentIds: [], staffIds: ["502"] });
+    });
+    it("a HoD sees every class and teacher of their subjects", () => {
+      expect(hod.roles).toEqual(expect.arrayContaining(["hod", "teacher"]));
+      if (hod.scope.all) throw new Error("not whole school");
+      expect(hod.scope.classIds.sort()).toEqual(["1001", "1003"]);
+      expect(hod.scope.staffIds.sort()).toEqual(["501", "503"]);
+    });
+    it("a head of section sees their year groups", () => {
+      if (section.scope.all) throw new Error("not whole school");
+      expect(section.scope.classIds).toEqual(["1003"]);
+      expect(section.scope.studentIds).toEqual(["104"]);
+    });
+    it("SLT see the whole school; an unlinked user sees nothing", () => {
+      expect(slt.scope).toEqual({ all: true });
+      expect(nobody.scope).toEqual({ classIds: [], studentIds: [], staffIds: [] });
+      expect(describeScope(nobody)).toMatch(/none/);
+      expect(describeScope(tamar)).toMatch(/8 Blue Maths/);
+    });
+  });
+
+  describe("tools enforce scope whatever the input says", () => {
+    it.each([
+      ["get_attendance", { from: "2026-11-01", to: "2026-11-30", class_id: "1001" }],
+      ["get_attendance", { from: "2026-11-01", to: "2026-11-30", student_id: "103" }],
+      ["get_assessment_results", { class_id: "1001" }],
+      ["get_missing_marks", { class_id: "1001" }],
+      ["get_missing_registers", { from: "2026-11-01", to: "2026-11-30", teacher_id: "501" }],
+      ["get_behaviour", { from: "2026-11-01", to: "2026-11-30", class_id: "1001" }],
+      ["get_timetable", { from: "2026-11-01", to: "2026-11-30", staff_id: "501" }],
+      ["get_cover", { from: "2026-11-01", to: "2026-11-30", staff_id: "501", include_absences: true }],
+      ["get_student_profile", { student_id: "103", from: "2026-11-01", to: "2026-11-30" }],
+    ])("%s %j -> no_access for David", async (name, input) => {
+      const out = await executeTool(ctx(david), name, input);
+      expect(out).toMatchObject({ isError: true, error: "no_access" });
+      expect(out.content).not.toMatch(/Lomidze|77\.8/);
+    });
+
+    it("ignores unknown fields such as a scope in the input", async () => {
+      const c = ctx(david);
+      const out = await executeTool(c, "get_attendance", { from: "2026-11-01", to: "2026-11-30", group_by: "class", scope: { all: true }, classIds: ["1001"] });
+      expect(out.isError).toBe(false);
+      expect(c.results[0].rows.map((r) => r.label)).toEqual(["8 Blue English"]);
+    });
+
+    it("rejects invalid input and unknown tools with clear errors", async () => {
+      expect(await executeTool(ctx(slt), "get_attendance", { from: "Nov 1", to: "2026-11-30" })).toMatchObject({ error: "invalid_input" });
+      expect(await executeTool(ctx(slt), "delete_everything", {})).toMatchObject({ error: "unknown_tool" });
+      expect(await executeTool(ctx(slt), "show_table", { result_id: "r9", title: "x" })).toMatchObject({ error: "bad_input" });
+    });
+
+    it("show_table and create_chart use stored results", async () => {
+      const c = ctx(slt);
+      await executeTool(c, "get_attendance", { from: "2026-11-01", to: "2026-11-30", group_by: "week" });
+      expect(await executeTool(c, "create_chart", { result_id: "r1", chart: "line", title: "By week", x: "key", y: ["attendancePct"] })).toMatchObject({ isError: false });
+      expect(await executeTool(c, "create_chart", { result_id: "r1", chart: "line", title: "x", x: "nope", y: ["attendancePct"] })).toMatchObject({ error: "bad_input" });
+      expect(c.display).toHaveLength(1);
+    });
+  });
+
+  describe("chat loop", () => {
+    it("runs tools, streams the answer, adds the How-I-got-this line, saves and audits", async () => {
+      const requests: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+      const events: ChatEvent[] = [];
+      const out = await runTurn({
+        db,
+        email: "t@bga.ge",
+        info: slt,
+        question: "Attendance for 8 Blue Maths in November?",
+        today: "2026-12-02",
+        emit: (e) => events.push(e),
+        stream: scripted(
+          [
+            msg([toolUse("a", "get_attendance", { from: "2026-11-01", to: "2026-11-30", class_id: "1001", group_by: "student" })], "tool_use"),
+            msg([text("Attendance was 77.8%.")], "end_turn"),
+          ],
+          requests,
+        ),
+      });
+      expect(out.answer).toBe("Attendance was 77.8%.");
+      expect(events.map((e) => e.type)).toEqual(["meta", "status", "text", "how", "done"]);
+      const how = events.find((e) => e.type === "how") as { lines: string[] };
+      expect(how.lines).toEqual(["lesson attendance · class: 8 Blue Maths · by: student · 1 Nov 2026 to 30 Nov 2026 · 3 rows"]);
+      // Request shape: cached rules, tools, model, fallback, effort.
+      expect(requests[0]).toMatchObject({ model: "claude-opus-5-5", fallbacks: "default", betas: ["server-side-fallback-2026-07-01"], output_config: { effort: "medium" } });
+      expect((requests[0].system as { cache_control?: unknown }[])[0].cache_control).toEqual({ type: "ephemeral" });
+      // Second request appends the assistant tool call and the tool result: append-only within the turn.
+      expect(requests[1].messages.slice(0, 1)).toEqual(requests[0].messages);
+      const [a] = await db.select().from(auditLog);
+      expect(a).toMatchObject({ userEmail: "t@bga.ge", outcome: "answered", inputTokens: 200, outputTokens: 100, cacheReadTokens: 2000 });
+      expect(a.tools).toEqual([{ name: "get_attendance", input: expect.any(Object), rows: 3 }]);
+      expect(a.costUsd).toBeGreaterThan(0);
+    });
+
+    it("follow-ups replay earlier turns as text with a note of the data used", async () => {
+      const first = await runTurn({ db, email: "t@bga.ge", info: slt, question: "Q1", today: "2026-12-02", emit: () => {}, stream: scripted([msg([toolUse("a", "find_class", { name: "8 Blue Maths" })], "tool_use"), msg([text("A1")], "end_turn")]) });
+      const requests: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+      await runTurn({ db, email: "t@bga.ge", info: slt, question: "and for Year 9?", chatId: first.chatId, today: "2026-12-02", emit: () => {}, stream: scripted([msg([text("A2")], "end_turn")], requests) });
+      expect(requests[0].messages).toEqual([
+        { role: "user", content: "Q1" },
+        { role: "assistant", content: expect.stringMatching(/^A1\n\n\[Data used: find_class\(\{"name":"8 Blue Maths"\}\) -> 3 rows\]$/) },
+        { role: "user", content: "and for Year 9?" },
+      ]);
+    });
+
+    it("chats are private to their owner", async () => {
+      const r = await runTurn({ db, email: "owner@bga.ge", info: slt, question: "Q", today: "2026-12-02", emit: () => {}, stream: scripted([msg([text("A")], "end_turn")]) });
+      expect(await loadChat(db, "owner@bga.ge", r.chatId)).not.toBeNull();
+      expect(await loadChat(db, "someone.else@bga.ge", r.chatId)).toBeNull();
+      // Someone else's chat id starts a new chat instead of reading the old one.
+      const other = await runTurn({ db, email: "someone.else@bga.ge", info: slt, question: "Q2", chatId: r.chatId, today: "2026-12-02", emit: () => {}, stream: scripted([msg([text("A")], "end_turn")]) });
+      expect(other.chatId).not.toBe(r.chatId);
+    });
+
+    it("auto-shows results over 5 rows as a table", async () => {
+      const events: ChatEvent[] = [];
+      await runTurn({
+        db, email: "t@bga.ge", info: slt, question: "lessons", today: "2026-12-02", emit: (e) => events.push(e),
+        stream: scripted([msg([toolUse("a", "get_timetable", { from: "2026-11-01", to: "2026-11-30" })], "tool_use"), msg([text("Here they are.")], "end_turn")]),
+      });
+      const d = events.find((e) => e.type === "display") as { item: { type: string; rows: unknown[] } };
+      expect(d.item.type).toBe("table");
+      expect(d.item.rows).toHaveLength(7);
+    });
+
+    it("handles a refusal and limits", async () => {
+      const events: ChatEvent[] = [];
+      const r = await runTurn({ db, email: "t@bga.ge", info: slt, question: "x", today: "2026-12-02", emit: (e) => events.push(e), stream: scripted([msg([], "refusal")]) });
+      expect(r.answer).toMatch(/can't help/);
+      process.env.RATE_LIMIT_PER_HOUR = "1";
+      expect(await checkLimits(db, "t@bga.ge")).toMatch(/limit of 1 questions per hour/);
+      const blocked = await runTurn({ db, email: "t@bga.ge", info: slt, question: "y", today: "2026-12-02", emit: () => {}, stream: scripted([]) });
+      expect(blocked.turnId).toBeNull();
+      delete process.env.RATE_LIMIT_PER_HOUR;
+      process.env.DAILY_COST_CAP_USD = "0";
+      expect(await checkLimits(db, "new@bga.ge")).toMatch(/usage limit/);
+      delete process.env.DAILY_COST_CAP_USD;
+    });
+  });
+});

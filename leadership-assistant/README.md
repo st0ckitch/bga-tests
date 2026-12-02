@@ -11,8 +11,8 @@ Claude API (phase 3), hosted on Railway (app + Postgres). Assumptions are listed
 | Phase | Status |
 | --- | --- |
 | 1. Foundation: repo, database, Google login, Bromcom client, people and structure sync | Built |
-| 2. Core data: timetable, attendance, assessment, behaviour sync + data layer | **Built - waiting for sandbox check and review** |
-| 3. Chat | Not started |
+| 2. Core data: timetable, attendance, assessment, behaviour sync + data layer | Built - sandbox sample check pending |
+| 3. Chat | **Built - waiting for review** |
 | 4. Reports and daily use | Not started |
 | 5. BGA pilot | Not started |
 
@@ -24,7 +24,7 @@ lib/bromcom/    API client (GET only), entity registry (one file per group), pri
                 runner, scheduler, column mapping and transform into the data model
 lib/auth/       Google sign-in, @bga.ge rule, user matching and roles
 lib/data/       data access layer: the only code that reads school data; applies the user's scope
-lib/ai/         system prompt and tools (phase 3)
+lib/ai/         system prompt, tools, chat loop, SQL guard, suggestions, cost
 db/             Drizzle schema (raw Bromcom tables, app tables; data model in schema "school") and migrations
 docs/           Bromcom v2 columns from Bromcom's published API description
 scripts/        migrate, sync and inspect CLIs
@@ -114,6 +114,23 @@ What the tests cover (phase 2 adds the last five):
 | `getTimetable`, `getCover`, `getStaffAbsences` | lessons, cover, staff absence |
 | `getStudentProfile`, `getStudentsAtRisk` | combined student summary, rule-based risk flags |
 | `findStudents`, `findStaff`, `findClasses` | name search, Georgian or Latin, fuzzy |
+
+## Chat (phase 3)
+
+- The home page is the chat: suggested questions for the user's role, streaming answers, sortable
+  tables, charts and a "How I got this" line under each answer. History and "New chat" at the top.
+- `POST /api/chat` streams newline-delimited JSON events. `lib/ai/chat.ts` runs the tool loop:
+  the user's scope is built on the server (`lib/auth/scope.ts`) and passed to every tool; the model
+  never sees or sets it. Tools are in `lib/ai/tools.ts`, the rules in `lib/ai/prompt.ts`.
+- Every question goes to `audit_log` with the tools called, row counts, tokens and cost.
+- Admins (and preview mode) can **View as** any teacher to check what they would see.
+- Settings: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (default `claude-opus-5-5`), `ANTHROPIC_EFFORT`
+  (default `medium`), `RATE_LIMIT_PER_HOUR` (60), `DAILY_COST_CAP_USD` (25).
+
+Golden questions (live model, about $2 per run):
+```bash
+RUN_GOLDEN=1 npx vitest run tests/golden.test.ts
+```
 
 ## Sync schedule
 

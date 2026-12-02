@@ -3,7 +3,7 @@
  * at once could delete each other's rows), enforced by a running row in sync_jobs taken under a
  * transaction-level advisory lock.
  */
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { syncJobs, syncRuns } from "@/db/schema";
 import { refreshUserAccess } from "@/lib/auth/users";
@@ -31,9 +31,11 @@ export async function claimDueJobs(db: Db, now = new Date(), jobs: JobDef[] = JO
       .limit(1);
     if (running) return { claimed: [], busy: running.job };
 
+    // A failed or interrupted run does not count, so the job is tried again on the next tick.
     const lastRows = await tx
       .selectDistinctOn([syncJobs.job], { job: syncJobs.job, startedAt: syncJobs.startedAt })
       .from(syncJobs)
+      .where(ne(syncJobs.status, "failed"))
       .orderBy(syncJobs.job, desc(syncJobs.startedAt));
     const last = Object.fromEntries(lastRows.map((r) => [r.job, r.startedAt]));
     const due = dueJobs(now, last, jobs);

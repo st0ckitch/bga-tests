@@ -114,3 +114,9 @@ updated before every release), health check `/api/health`, redeploys only when f
 work is merged. `AUTH_SECRET` and `CRON_SECRET` were generated randomly and set only in Railway.
 Scheduled syncs will run as Railway cron services calling `/api/cron/sync` (phase 2), which also
 removes the Vercel Pro question in D16. `vercel.json` is kept only in case the app moves to Vercel.
+
+**D22. Preview mode without sign-in (user request, 2 Dec 2026, temporary).** So phase 1 can be
+checked before Google sign-in is set up, `AUTH_DISABLED=true` lets anyone open the app as a preview
+admin, with a "Preview: sign-in off" badge in the header. It only works while `BROMCOM_SCHOOL_ID` is
+the sandbox school (20001); with BGA's ID (17579) or no ID it is ignored and sign-in is required
+(tested). The cron route keeps its secret either way. Remove the variable once Google sign-in works.

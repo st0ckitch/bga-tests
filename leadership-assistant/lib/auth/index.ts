@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import type { Role } from "@/db/schema";
 import { isAllowedGoogleProfile } from "./domain";
+import { isPreviewMode, PREVIEW_USER } from "./preview";
 import { loadSessionUser, upsertUserOnLogin, type SessionUser } from "./users";
 
 export const SESSION_MAX_AGE_S = 12 * 60 * 60;
@@ -81,6 +82,7 @@ function applyUser<T extends AppToken>(t: T, user: SessionUser, loginAt: number,
 
 /** Server-side guard for pages: redirects to /login when signed out. */
 export async function requireUser() {
+  if (isPreviewMode()) return PREVIEW_USER;
   const session = await auth();
   if (!session?.user?.uid) redirect("/login");
   return session.user;

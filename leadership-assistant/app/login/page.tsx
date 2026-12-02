@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/lib/auth";
+import { isPreviewMode } from "@/lib/auth/preview";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,7 @@ const ERRORS: Record<string, string> = {
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  if (isPreviewMode()) redirect("/");
   const session = await auth();
   if (session?.user?.uid) redirect("/");
   const { error } = await searchParams;

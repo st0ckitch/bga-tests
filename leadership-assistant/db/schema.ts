@@ -1,0 +1,130 @@
+import {
+  bigserial,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+/* ------------------------------------------------------------------------------------------------
+ * Raw Bromcom tables.
+ * One table per entity, Bromcom ID as primary key, the full row as jsonb, synced_at, upsert on sync.
+ * Rows are stored as jsonb on purpose: the spec forbids inventing column names, and the real column
+ * lists are read from the sandbox (`npm run bromcom:inspect`). Typed views over these tables are
+ * added in phase 2 once the columns are confirmed. See DECISIONS.md D3.
+ * ---------------------------------------------------------------------------------------------- */
+function rawTable(name: string) {
+  return pgTable(
+    name,
+    {
+      /** Bromcom primary key value(s); composite keys are joined with "|". */
+      id: text("id").primaryKey(),
+      data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+      syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+      syncRunId: integer("sync_run_id").notNull(),
+    },
+    (t) => [index(`${name}_sync_run_idx`).on(t.syncRunId)],
+  );
+}
+
+// People and structure (phase 1)
+export const bromcomStudents = rawTable("bromcom_students");
+export const bromcomStudentFlatView = rawTable("bromcom_student_flat_view");
+export const bromcomStudentCurrentClass = rawTable("bromcom_student_current_class");
+export const bromcomStaff = rawTable("bromcom_staff");
+export const bromcomStaffFlatView = rawTable("bromcom_staff_flat_view");
+export const bromcomYearGroups = rawTable("bromcom_year_groups");
+export const bromcomClasses = rawTable("bromcom_classes");
+export const bromcomSubjectClasses = rawTable("bromcom_subject_classes");
+export const bromcomSubjects = rawTable("bromcom_subjects");
+export const bromcomDepartments = rawTable("bromcom_departments");
+export const bromcomDepartmentTeachers = rawTable("bromcom_department_teachers");
+export const bromcomCollectionExecutives = rawTable("bromcom_collection_executives");
+export const bromcomUsers = rawTable("bromcom_users");
+export const bromcomUserRoles = rawTable("bromcom_user_roles");
+
+export type RawTable = ReturnType<typeof rawTable>;
+
+/* ------------------------------------------------------------------------------------------------
+ * Sync bookkeeping
+ * ---------------------------------------------------------------------------------------------- */
+export const syncRuns = pgTable(
+  "sync_runs",
+  {
+    id: serial("id").primaryKey(),
+    entity: text("entity").notNull(),
+    groupName: text("group_name").notNull(),
+    mode: text("mode").notNull(), // full | incremental
+    status: text("status").notNull(), // running | success | failed
+    schoolId: text("school_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    pages: integer("pages").notNull().default(0),
+    rowsFetched: integer("rows_fetched").notNull().default(0),
+    rowsUpserted: integer("rows_upserted").notNull().default(0),
+    rowsDeleted: integer("rows_deleted").notNull().default(0),
+    keyFields: jsonb("key_fields").$type<string[]>(),
+    columns: jsonb("columns").$type<string[]>(),
+    warning: text("warning"),
+    error: text("error"),
+  },
+  (t) => [index("sync_runs_entity_started_idx").on(t.entity, t.startedAt)],
+);
+
+/** Every Bromcom API call: endpoint, filter, rows, duration. Never the secret. */
+export const bromcomCallLog = pgTable(
+  "bromcom_call_log",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    syncRunId: integer("sync_run_id"),
+    endpoint: text("endpoint").notNull(),
+    filter: text("filter").notNull(),
+    page: integer("page").notNull(),
+    rows: integer("rows").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    status: integer("status"),
+    attempt: integer("attempt").notNull(),
+    error: text("error"),
+  },
+  (t) => [index("bromcom_call_log_at_idx").on(t.at)],
+);
+
+/* ------------------------------------------------------------------------------------------------
+ * App users and roles
+ * ---------------------------------------------------------------------------------------------- */
+export const roleEnum = pgEnum("role", ["teacher", "tutor", "hod", "head_of_section", "slt", "principal", "admin"]);
+export type Role = (typeof roleEnum.enumValues)[number];
+
+export const appUsers = pgTable("app_users", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull().unique(), // always lower-case
+  name: text("name"),
+  /** Bromcom staff primary key, matched on first login. */
+  bromcomStaffId: text("bromcom_staff_id"),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+});
+
+export const userRoles = pgTable(
+  "user_roles",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "cascade" }),
+    role: roleEnum("role").notNull(),
+    /** Role-specific scope, e.g. {"departmentIds": [...]} for a HoD. Built from synced data in phase 3. */
+    scope: jsonb("scope").$type<Record<string, unknown>>().notNull().default({}),
+    /** Where the role came from: bromcom (derived), admin (admin page), env (ADMIN_EMAILS). */
+    source: text("source").notNull(),
+  },
+  (t) => [uniqueIndex("user_roles_user_role_idx").on(t.userId, t.role)],
+);

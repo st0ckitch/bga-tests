@@ -298,3 +298,17 @@ app clears every table derived from Bromcom, the sync history and staff links (`
 school.ts`), so two schools' data never mix and the delete guard cannot keep the old school's rows.
 Chats and the audit log are kept. With BGA's school ID the preview mode switches off by design
 (D22): Google sign-in must be configured before anyone can use the app.
+
+**D51. BGA's school returns HTTP 500 from Bromcom (open, 2 Dec 2026).** BGA installed the app
+(Config > Setup > Partner Applications shows it as Installed) and Bromcom's
+`/v2/ApplicationRegisteredSchools` lists school 17579 next to the sandbox for app version 1. Yet
+every GET for `schoolId=17579` returns HTTP 500 "An Error Occurred." in about 40 ms: every endpoint
+tried (YearGroups, Subjects, Students, Staff, Attendances, Schools, Calendars, Locations), with and
+without an entityFilter, on v2 (header credentials) and v1 (query credentials). The same requests
+for school 20001 succeed. With no or wrong credentials school 17579 answers 401 like the sandbox, and
+a school the app is not installed at (99999999) answers 401, not 500: the failure happens after
+authorisation, inside Bromcom's per-school data access. Not caused by our client, scopes (Get is
+granted on these endpoints), lawful basis (endpoints with no personal data fail too) or the app
+version. Raised with Bromcom partner support; a Railway cron service (`bromcom-diag`) probes
+YearGroups for both schools hourly and logs the status, so the moment it starts working is recorded.
+The app stays on the sandbox until the probe succeeds.

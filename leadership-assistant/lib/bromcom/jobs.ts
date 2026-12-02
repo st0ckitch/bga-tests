@@ -61,9 +61,18 @@ export async function runClaimedJob(deps: SyncDeps, claimed: ClaimedJob, now = n
   const { job } = claimed;
   try {
     const since = job.windowDays ? new Date(now.getTime() - job.windowDays * 86400_000) : undefined;
-    const results = await syncEntities(deps, job.entities(), { mode: job.mode, since });
-    const synced = results.filter((r) => r.status === "success").map((r) => r.entity);
-    const transformed = synced.length ? await transform(db, { sources: synced }) : [];
+    // Sync group by group and rebuild the data model after each group, so people and classes are
+    // usable within minutes even while the large timetable and attendance tables are still loading.
+    const results: SyncResult[] = [];
+    const built = new Map<string, TransformResult>();
+    const groups = [...new Set(job.entities().map((e) => e.group))];
+    for (const group of groups) {
+      const groupResults = await syncEntities(deps, job.entities().filter((e) => e.group === group), { mode: job.mode, since });
+      results.push(...groupResults);
+      const synced = groupResults.filter((r) => r.status === "success").map((r) => r.entity);
+      if (synced.length) for (const t of await transform(db, { sources: synced })) if (t.status !== "not_mapped" || !built.has(t.target)) built.set(t.target, t);
+    }
+    const transformed = [...built.values()];
     const staffOk = results.some((r) => r.entity === "Staff" && r.status === "success" && !r.warning && job.mode === "full");
     const usersDeactivated = staffOk ? await refreshUserAccess(db) : 0;
     const failed = results.filter((r) => r.status === "failed").length + transformed.filter((t) => t.status === "failed").length;

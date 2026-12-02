@@ -87,3 +87,16 @@ describe.skipIf(!hasTestDb)("retries", () => {
     await db.$client.end();
   });
 });
+
+describe.skipIf(!hasTestDb)("data model per group", () => {
+  it("rebuilds the model after each group, so a later failure does not hide earlier data", async () => {
+    const { freshTestDb } = await import("./helpers/db");
+    const db = await freshTestDb();
+    const job: JobDef = { name: "two-groups", mode: "full", everyMinutes: 60, entities: () => ["Students", "Attendances"].map((e) => findEntity(e)!) };
+    // Attendances is missing from the fake API (404), Students works.
+    const { outcomes } = await runTick({ db, clientFactory: (logger: CallLogger) => fakeClient({ Students: SANDBOX.Students }, { logger }) }, new Date("2026-12-02T10:00:00Z"), [job]);
+    expect(outcomes[0].status).toBe("partial");
+    expect(outcomes[0].transform.find((t) => t.target === "students")).toMatchObject({ status: "built", rows: 6 });
+    await db.$client.end();
+  });
+});

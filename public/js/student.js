@@ -275,6 +275,31 @@ function questionCard(q) {
       box.appendChild(row);
     }
     card.appendChild(box);
+  } else if (q.type === 'multi_select') {
+    const box = el('<div class="choices"></div>');
+    const limit = q.selectCount || q.choices.length;
+    const current = () => (Array.isArray((run.answers[q.id] || {}).choiceIds) ? run.answers[q.id].choiceIds : []);
+    box.appendChild(el(`<div class="muted" style="font-size:13px">Tick ${limit} box${limit === 1 ? '' : 'es'}.</div>`));
+    for (const c of q.choices) {
+      const on = current().includes(c.id);
+      const row = el(`<label class="choice ${on ? 'sel' : ''}">
+        <input type="checkbox" ${on ? 'checked' : ''}>
+        <span class="cid">${esc(c.id)}.</span>
+        <span>${md(c.text).replace(/^<p>|<\/p>\s*$/g, '')}${c.image ? `<img class="qimg" src="${esc(c.image)}" alt="">` : ''}</span>
+      </label>`);
+      const input = row.querySelector('input');
+      input.onchange = () => {
+        let ids = current().filter((x) => x !== c.id);
+        if (input.checked) {
+          if (ids.length >= limit) { input.checked = false; toast(`You can tick only ${limit} boxes - untick one first.`); return; }
+          ids.push(c.id);
+        }
+        setAnswer(q.id, { choiceIds: ids });
+        row.classList.toggle('sel', input.checked);
+      };
+      box.appendChild(row);
+    }
+    card.appendChild(box);
   } else {
     const isLong = q.type === 'open_response';
     const input = isLong
@@ -299,7 +324,7 @@ function refreshNav() {
   let answered = 0;
   run.test.questions.forEach((q, i) => {
     const a = run.answers[q.id];
-    const has = a && (a.choiceId || (a.text && a.text.trim()));
+    const has = a && (a.choiceId || (Array.isArray(a.choiceIds) && a.choiceIds.length) || (a.text && a.text.trim()));
     if (has) answered++;
     cells[i].classList.toggle('answered', !!has);
   });
@@ -354,7 +379,7 @@ function startTimer() {
 function confirmSubmit(auto) {
   const unanswered = run.test.questions.filter((q) => {
     const a = run.answers[q.id];
-    return !(a && (a.choiceId || (a.text && a.text.trim())));
+    return !(a && (a.choiceId || (Array.isArray(a.choiceIds) && a.choiceIds.length) || (a.text && a.text.trim())));
   }).length;
   const bg = el(`
   <div class="modal-bg"><div class="modal">

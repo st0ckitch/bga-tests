@@ -1,6 +1,6 @@
 {
   "id": "sdp-eng-sch",
-  "title": "English B (DP) — Scholarship Test: Writing & Reading",
+  "title": "English B (DP) - Scholarship Test (pre-2026 version, archived)",
   "titleKa": null,
   "division": "secondary",
   "track": "scholarship",
@@ -1175,9 +1175,10 @@
       "paperOnly": false
     }
   ],
-  "published": true,
+  "published": false,
   "aiRules": null,
   "importNotes": [
+    "Replaced by the 2026 DP scholarship test (sdp-eng-sch-2026). Kept only so attempts taken on this version can still be reviewed; students cannot see it.",
     "Duration ambiguity: the two IB paper covers total 2h30m (Paper 1: 1h30m, Paper 2: 1h) but the school's filename labels it a 1.5-hour test; durationMinutes=90 follows the filename — teacher should confirm intended time.",
     "Writing tasks 1-3 are merged into a single choose-one open_response question (30 pts) since candidates complete only one; student states chosen task and text type at the start of the answer.",
     "True/False questions 18-20 are modeled as AI-graded open_response because the printed rubric requires both the tick and a textual justification for the single mark.",
@@ -1188,5 +1189,7 @@
     "The article photos in Text A (vegetables strip, extracted tonally inverted) and Text C (train photo, extracted only as ~30 small slices) are decorative and not needed for any question, so no images were attached.",
     "All 37 MC/short-answer keys were pre-filled by the parser from the texts; teacher should verify, particularly heading-matching Q21-24 (C, G, F, H), sentence endings Q27-29 (C, B, E) and interpretation items Q34/Q37 (B, B)."
   ],
-  "verified": true
+  "verified": true,
+  "revision": 2,
+  "archived": true
 }

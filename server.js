@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { store, id } = require('./lib/store');
 const { gradeAttempt, computeTotals } = require('./lib/grader');
+const keylock = require('./lib/keylock');
 
 const app = express();
 app.set('trust proxy', 1); // Railway/other proxies: real client IPs for the login throttle
@@ -51,6 +52,7 @@ function studentTest(t) {
       prompt: q.prompt,
       image: q.image || null,
       choices: (q.choices || []).map((c) => ({ id: c.id, text: c.text, image: c.image || null })),
+      selectCount: q.type === 'multi_select' ? q.selectCount || (q.correctChoiceIds || []).length || null : undefined,
       points: q.points,
       paperOnly: !!q.paperOnly,
     })),
@@ -200,6 +202,10 @@ app.put('/api/attempts/:id/answers', (req, res) => {
       if (!/^[\w-]+$/.test(qid)) continue;
       a.answers[qid] = {
         choiceId: val && typeof val.choiceId === 'string' ? val.choiceId.slice(0, 8) : undefined,
+        choiceIds:
+          val && Array.isArray(val.choiceIds)
+            ? [...new Set(val.choiceIds.filter((c) => typeof c === 'string').map((c) => c.slice(0, 8)))].slice(0, 20)
+            : undefined,
         text: val && typeof val.text === 'string' ? val.text.slice(0, 20000) : undefined,
       };
     }
@@ -237,10 +243,16 @@ app.get('/api/teacher/overview', requireTeacher, (req, res) => {
       ...publicTestMeta(t),
       passMark: t.passMark == null ? null : t.passMark,
       hasAiRules: !!t.aiRules,
+      totalMarks: t.totalMarks == null ? null : t.totalMarks,
+      locked: !!(t.keyLock && t.keyLock.locked),
+      pendingChange: !!t.pendingChange,
+      archived: !!t.archived,
+      officialKey: !!t.markSchemeSource,
       keysMissing: t.questions.filter(
         (q) =>
           (q.type === 'multiple_choice' && !q.correctChoiceId) ||
-          (q.type === 'short_answer' && !q.answerKey)
+          (q.type === 'multi_select' && !(q.correctChoiceIds || []).length) ||
+          (q.type === 'short_answer' && !q.answerKey && !q.markScheme && !(q.acceptedAnswers || []).length)
       ).length,
     })),
     attempts: attempts.map((a) => ({
@@ -254,9 +266,11 @@ app.get('/api/teacher/overview', requireTeacher, (req, res) => {
       totalScore: a.totalScore,
       maxScore: a.maxScore,
     })),
-    settings: (({ teacherPassword, anthropicApiKey, ...s }) => ({
+    settings: (({ teacherPassword, anthropicApiKey, approverPassword, ...s }) => ({
       ...s,
       hasApiKey: !!(anthropicApiKey || process.env.ANTHROPIC_API_KEY),
+      hasApproverPassword: !!approverPassword,
+      approverFromEnv: !!process.env.APPROVER_PASSWORD,
     }))(store.settings()),
   });
 });
@@ -267,6 +281,9 @@ app.get('/api/teacher/tests/:id', requireTeacher, (req, res) => {
   res.json(t);
 });
 
+// server-owned fields a client can never overwrite through a normal save
+const SERVER_FIELDS = ['keyLock', 'pendingChange', 'keyHistory', 'revision', 'archived'];
+
 app.put('/api/teacher/tests/:id', requireTeacher, (req, res) => {
   const t = store.getTest(req.params.id);
   if (!t) return res.status(404).json({ error: 'not found' });
@@ -274,7 +291,111 @@ app.put('/api/teacher/tests/:id', requireTeacher, (req, res) => {
   if (!next || next.id !== t.id) return res.status(400).json({ error: 'id mismatch' });
   if (!Array.isArray(next.questions) || !Array.isArray(next.sections))
     return res.status(400).json({ error: 'invalid test' });
+  for (const f of SERVER_FIELDS) {
+    if (t[f] === undefined) delete next[f];
+    else next[f] = t[f];
+  }
+  if (t.archived) next.published = false;
+
+  if (t.keyLock && t.keyLock.locked && keylock.keyChanged(t, next)) {
+    // locked key: apply only the admin settings now; hold the key change for approval
+    for (const f of keylock.META) if (next[f] !== undefined) t[f] = next[f];
+    if (t.archived) t.published = false;
+    const changes = keylock.diffKey(t, next);
+    t.pendingChange = {
+      proposedAt: new Date().toISOString(),
+      proposedBy: String((req.headers['x-teacher-name'] || 'Teacher')).slice(0, 80),
+      note: typeof next.changeNote === 'string' ? next.changeNote.slice(0, 1000) : null,
+      changes,
+      proposed: keylock.protectedPart(next),
+    };
+    delete t.changeNote;
+    store.saveTest(t);
+    return res.json({ ok: true, pending: true, changes: changes.length });
+  }
+  delete next.changeNote;
   store.saveTest(next);
+  res.json({ ok: true });
+});
+
+// ---------- teacher: answer-key lock / approval ----------
+function sha(s) {
+  return crypto.createHash('sha256').update(String(s)).digest();
+}
+// checks the approver password (separate from the teacher password)
+function approverOk(req, res) {
+  const ip = 'approve:' + req.ip;
+  if (throttled(ip)) { res.status(429).json({ error: 'Too many tries - wait a few minutes.' }); return false; }
+  const real = store.settings().approverPassword;
+  if (!real) {
+    res.status(409).json({ error: 'No approver password is set yet. Set one in Settings (or the APPROVER_PASSWORD variable) first.' });
+    return false;
+  }
+  const given = (req.body && req.body.approverPassword) || '';
+  if (!crypto.timingSafeEqual(sha(given), sha(real))) {
+    noteFail(ip);
+    res.status(403).json({ error: 'Wrong approver password' });
+    return false;
+  }
+  return true;
+}
+function logKey(t, action, req, extra) {
+  t.keyHistory = t.keyHistory || [];
+  t.keyHistory.push({
+    at: new Date().toISOString(),
+    action,
+    by: String((req.body && req.body.name) || 'Approver').slice(0, 80),
+    note: req.body && req.body.note ? String(req.body.note).slice(0, 1000) : null,
+    ...extra,
+  });
+}
+
+app.post('/api/teacher/tests/:id/lock', requireTeacher, (req, res) => {
+  const t = store.getTest(req.params.id);
+  if (!t) return res.status(404).json({ error: 'not found' });
+  if (!approverOk(req, res)) return;
+  t.keyLock = { locked: true, lockedAt: new Date().toISOString(), lockedBy: String((req.body && req.body.name) || 'Approver').slice(0, 80), note: (req.body && req.body.note) || null };
+  logKey(t, 'lock', req);
+  store.saveTest(t);
+  res.json({ ok: true });
+});
+
+app.post('/api/teacher/tests/:id/unlock', requireTeacher, (req, res) => {
+  const t = store.getTest(req.params.id);
+  if (!t) return res.status(404).json({ error: 'not found' });
+  if (!approverOk(req, res)) return;
+  if (!(req.body && String(req.body.note || '').trim())) return res.status(400).json({ error: 'Give a reason for unlocking' });
+  t.keyLock = { ...(t.keyLock || {}), locked: false, unlockedAt: new Date().toISOString() };
+  logKey(t, 'unlock', req);
+  store.saveTest(t);
+  res.json({ ok: true });
+});
+
+app.post('/api/teacher/tests/:id/approve', requireTeacher, (req, res) => {
+  const t = store.getTest(req.params.id);
+  if (!t) return res.status(404).json({ error: 'not found' });
+  if (!t.pendingChange) return res.status(409).json({ error: 'nothing waiting for approval' });
+  if (!approverOk(req, res)) return;
+  const p = t.pendingChange;
+  for (const k of keylock.PROTECTED) {
+    if (p.proposed[k] === null || p.proposed[k] === undefined) delete t[k];
+    else t[k] = p.proposed[k];
+  }
+  t.pendingChange = null;
+  logKey(t, 'approve', req, { proposedBy: p.proposedBy, proposedAt: p.proposedAt, changes: p.changes.map((c) => c.where + ': ' + c.field) });
+  store.saveTest(t);
+  res.json({ ok: true });
+});
+
+app.post('/api/teacher/tests/:id/reject', requireTeacher, (req, res) => {
+  // anyone signed in may withdraw a pending change; nothing in the key changes
+  const t = store.getTest(req.params.id);
+  if (!t) return res.status(404).json({ error: 'not found' });
+  if (!t.pendingChange) return res.status(409).json({ error: 'nothing waiting for approval' });
+  const p = t.pendingChange;
+  t.pendingChange = null;
+  logKey(t, 'reject', req, { proposedBy: p.proposedBy, proposedAt: p.proposedAt, changes: p.changes.map((c) => c.where + ': ' + c.field) });
+  store.saveTest(t);
   res.json({ ok: true });
 });
 
@@ -407,6 +528,17 @@ app.put('/api/teacher/settings', requireTeacher, (req, res) => {
   const allowed = ['teacherPassword', 'aiModel', 'anthropicApiKey', 'globalRules'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
+  const newApprover = req.body && typeof req.body.approverPassword === 'string' ? req.body.approverPassword.trim() : '';
+  if (newApprover) {
+    if (process.env.APPROVER_PASSWORD)
+      return res.status(409).json({ error: 'The approver password is set by the server (APPROVER_PASSWORD) and cannot be changed here.' });
+    if (newApprover.length < 6) return res.status(400).json({ error: 'Approver password: at least 6 characters' });
+    if (store.settings().approverPassword) {
+      // changing it needs the current one
+      if (!approverOk({ ...req, body: { approverPassword: req.body.currentApproverPassword } }, res)) return;
+    }
+    patch.approverPassword = newApprover;
+  }
   const s = store.saveSettings(patch);
   res.json({ ok: true, aiModel: s.aiModel });
 });

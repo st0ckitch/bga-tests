@@ -28,12 +28,21 @@ Open http://localhost:4310
 
 ## How marking works
 
-1. Multiple-choice and exact short answers are marked instantly against the teacher's keys.
+1. Multiple-choice, tick-box and exact short answers are marked instantly against the key
+   (target answer + every "accept" alternative; "do not accept" answers score 0).
 2. Everything else (essays, workings, near-miss short answers) is queued for the AI checker,
-   which applies: global rules → test rules → per-question criteria, and returns a score
-   (0.5 steps) + feedback with a confidence level.
+   which is given the official mark scheme for the question (target / accept / do not accept,
+   exact-wording flag, verbatim guidance, rubric) and told it is authoritative. It returns a
+   score (whole marks for Cambridge/IB papers), a per-strand breakdown for rubric tasks, and
+   feedback with a confidence level.
 3. The teacher reviews and can override every mark; teacher marks are never overwritten.
    "Re-run AI" is available per attempt.
+
+Official mark schemes are entered verbatim and the answer key is **locked**: changes wait for
+an approver (approver password, set with `APPROVER_PASSWORD` or once in Settings). See
+[docs/ANSWER-KEYS.md](docs/ANSWER-KEYS.md) for the format and `node tools/check-keys.js` to
+validate every key (totals, numbering, choices, rubrics). Tests with a higher `revision` in the
+repo replace the copy on the Railway volume at the next deploy (the old copy is backed up).
 
 The AI checker uses the Anthropic API when a key is set (Settings → Anthropic API key, or the
 `ANTHROPIC_API_KEY` env var) — get a key at https://console.anthropic.com. Without a key it

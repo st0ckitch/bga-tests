@@ -1,0 +1,899 @@
+{
+  "id": "sdp-eng-sch-2026",
+  "title": "English B (DP) — Scholarship Test 2026: Writing & Reading",
+  "titleKa": null,
+  "division": "secondary",
+  "track": "scholarship",
+  "grade": "DP",
+  "subject": "english",
+  "language": "en",
+  "durationMinutes": 90,
+  "instructions": "**English B – Higher level – DP Scholarship Test 2026** (1 hour 30 minutes)\n\n**Part 1 – Writing (Paper 1), 1 hour, 30 marks.** Complete **one** task. Use an appropriate text type from the options below the task you choose. Write 400 to 450 words.\n\n**Part 2 – Reading comprehension (Paper 2), 30 minutes, 25 marks.** Answer **all** questions. Each question is allocated [1 mark]. All answers must be based on the appropriate texts (Text A and Text B).\n\nThe maximum mark for this test is **55** (writing 30 + reading 25).",
+  "published": true,
+  "revision": 1,
+  "totalMarks": 55,
+  "markSchemeSource": "Writing: IB English B HL Paper 1 marking notes, May 2024 (2224–2251M), criteria A/B/C. Reading: IB English B HL Paper 2 Reading comprehension markscheme, May 2021 (M21/2/ABENG/HRE/ENG/TZ0/XX/M), Text A Q1–12 and Text B Q13–25.",
+  "aiRules": "Reading comprehension (Paper 2) — general markscheme notes (IB, verbatim):\n1. For questions where candidates must write their answers, do not award the mark if the answer is incomplete, or if there is additional information that is irrelevant or shifts the focus of the answer.\n2. For questions where candidates are asked to answer using words as they appear in the text, do not accept paraphrases.\n3. Accept spelling and grammatical mistakes provided they do not change the meaning of the answer.\n4. For questions where candidates must choose an answer from options, if two answers are given – one in the box and one outside – only mark the answer inside the box.\n5. Words inside brackets in this markscheme are optional: candidates may include these words in their answer, but they are not essential for the mark to be awarded. If there are more than one possible answer to a question, these answers are indicated by a slash (/).\n\nReading: award 0 if the answer contains a 'Do not accept' item, or adds information that is irrelevant, wrong or shifts the focus, even if the target answer is present.\n\nWriting (Paper 1): mark with the three IB criteria in the rubric (A Language /12, B Message /12, C Conceptual understanding /6) using a best-fit approach; state the mark for each criterion.",
+  "rubrics": [
+    {
+      "id": "ib-paper1",
+      "title": "English B HL Paper 1 – Criteria A, B, C (30 marks)",
+      "points": 30,
+      "text": "**English B HL Paper 1 (Writing) — official marking criteria** (May 2024 markscheme, 2224–2251M). Total **30 marks** = Criterion A (12) + Criterion B (12) + Criterion C (6).\n\n## Criterion A: Language (12 marks)\n\n**How successfully does the candidate command written language?**\n- To what extent is the vocabulary appropriate and varied?\n- To what extent are the grammatical structures varied?\n- To what extent does the accuracy of the language contribute to effective communication?\n\n| Marks | Level descriptor |\n|---|---|\n| 0 | The work does not reach a standard described by the descriptors below. |\n| 1–3 | Command of the language is limited. Vocabulary is sometimes appropriate to the task. Some basic grammatical structures are used, with some attempts to use more complex structures. Language contains errors in both basic and more complex structures. Errors interfere with communication. |\n| 4–6 | Command of the language is partially effective. Vocabulary is generally appropriate to the task and varied. A variety of basic and some more complex grammatical structures is used. Language is mostly accurate for basic structures, but errors occur in more complex structures. Errors at times interfere with communication. |\n| 7–9 | Command of the language is effective and mostly accurate. Vocabulary is appropriate to the task, and varied, including the use of idiomatic expressions. A variety of basic and more complex grammatical structures is used effectively. Language is mostly accurate. Occasional errors in basic and in complex grammatical structures do not interfere with communication. |\n| 10–12 | Command of the language is mostly accurate and very effective. Vocabulary is appropriate to the task, and nuanced and varied in a manner that enhances the message, including the purposeful use of idiomatic expressions. A variety of basic and more complex grammatical structures is used selectively in order to enhance communication. Language is mostly accurate. Minor errors in more complex grammatical structures do not interfere with communication. |\n\n**Language.** Not all errors have the same importance, and examiners should bear this in mind. Some errors affect the communication of meaning significantly, and others do not. Also, some errors indicate a fundamental lack of command of the language, while others may simply indicate a moment of forgetfulness.\n\n- **SLIPS** – mistakes at all levels of difficulty, but erratic and occasional – e.g. the candidate normally forms past tenses well, but occasionally forgets “-ed”.\n- **FLAWS** – errors occur more regularly, particularly in certain structures – e.g. past tenses are formed correctly quite often, but are not really reliable, and there may be basic confusions (e.g. past simple versus present perfect).\n- **GAPS** – some structures are rarely correct, or simply don’t appear – e.g. the past tenses are needed, but do not appear.\n\n## Criterion B: Message (12 marks)\n\n**To what extent does the candidate fulfil the task?**\n- How relevant are the ideas to the task?\n- To what extent are ideas developed?\n- To what extent do the clarity and organization of ideas contribute to the successful delivery of the message?\n\nThe “descriptor unpacked” explains the assessment criteria in greater detail. Where a candidate’s response does not correspond exactly to a single mark band, the statements in bold should be used as a guide for the ‘best fit’ approach.\n\n| Marks | Level descriptor | Descriptor unpacked |\n|---|---|---|\n| 0 | The work does not reach a standard described by the descriptors below. | |\n| 1–3 | **The task is partially fulfilled.** Few ideas are relevant to the task. Ideas are stated, but with no development. Ideas are not clearly presented and do not follow a logical structure, making the message difficult to determine. | **The link between the response and task tends to be unclear; the reader has difficulty understanding the message.** The response touches upon some aspects of the task but there is also much unrelated information. The response addresses the task in a simple manner, and supporting details and/or examples barely feature, if at all. The ideas do not link well together; inadequate or inappropriate use of cohesive devices confuse the message. |\n| 4–6 | **The task is generally fulfilled.** Some ideas are relevant to the task. Ideas are outlined, but are not fully developed. Ideas are generally clearly presented and the response is generally structured in a logical manner, leading to a mostly successful delivery of the message. | **The link between the response and the task is mostly detectable; the reader’s general understanding of the message is not impeded, despite some ambiguity.** The response covers some aspects of the task, or touches upon all aspects but superficially. The response includes some supporting details and examples. The ideas are organized in a logical way; some cohesive devices are used appropriately to aid the delivery of the message, although there may be areas of confusion at times. |\n| 7–9 | **The task is fulfilled.** Most ideas are relevant to the task. Ideas are developed well, with some detail and examples. Ideas are clearly presented and the response is structured in a logical manner, supporting the delivery of the message. | **The link between the response and the task is clear; the reader has a good understanding of the message conveyed.** The response covers all aspects of the task, despite losing focus at times. The response uses supporting details and examples to clarify the message. The ideas are organized well; a range of cohesive devices are used appropriately to deliver the message with little or no ambiguity. |\n| 10–12 | **The task is fulfilled effectively.** Ideas are relevant to the task. Ideas are fully developed, providing details and relevant examples. Ideas are clearly presented and the response is structured in a logical and coherent manner that supports the delivery of the message. | **The link between the response and the task is precise and consistently evident; the reader has a clear understanding of the message conveyed.** The response covers all aspects of the task fully, and maintains focus throughout. The response uses well-chosen supporting details and examples to illustrate and explain ideas persuasively. The ideas are organized well; a range of cohesive devices are used appropriately to deliver the message with clarity and ease. |\n\n**Note:** When marking candidate responses, keep in mind that neither the factual accuracy of the information presented, nor the validity of the candidates’ personal opinions, are being assessed. Therefore, scripts that are factually inaccurate should not be marked down, provided the ideas presented have coherence and are sufficiently developed.\n\n## Criterion C: Conceptual understanding (6 marks)\n\n**To what extent does the candidate demonstrate conceptual understanding?**\n- To what extent is the choice of text type appropriate to the task?\n- To what extent are register and tone appropriate to the context, purpose and audience of the task?\n- To what extent does the response incorporate the conventions of the chosen text type?\n\n| Marks | Level descriptor |\n|---|---|\n| 0 | The work does not reach a standard described by the descriptors below. |\n| 1–2 | Conceptual understanding is limited. The choice of text type is generally inappropriate to the context, purpose or audience. The register and tone are inappropriate to the context, purpose and audience of the task. The response incorporates limited recognizable conventions of the chosen text type. |\n| 3–4 | Conceptual understanding is mostly demonstrated. The choice of text type is generally appropriate to the context, purpose and audience. The register and tone, while occasionally appropriate to the context, purpose and audience of the task, fluctuate throughout the response. The response incorporates some conventions of the chosen text type. |\n| 5–6 | Conceptual understanding is fully demonstrated. The choice of text type is appropriate to the context, purpose and audience. The register and tone are appropriate to the context, purpose and audience of the task. The response fully incorporates the conventions of the chosen text type. |\n\n**Note:** Examiners must balance all three elements in criterion C (choice of text type, appropriateness of tone and register, and use of text type conventions) to arrive at the final mark.\n\n**Report the mark as: A __/12, B __/12, C __/6 = total __/30.**"
+    }
+  ],
+  "sections": [
+    {
+      "id": "s1",
+      "title": "Part 1: Writing (Paper 1)",
+      "instructions": "Spend **1 hour** on this part. Complete **one** task. Write 400 to 450 words. [30 marks]",
+      "passage": null,
+      "image": null
+    },
+    {
+      "id": "s2",
+      "title": "Part 2: Reading — Text A",
+      "instructions": "Spend **30 minutes** on Part 2 (Text A and Text B). Each question is allocated [1 mark]. Answer questions 1–12 using **Text A**. Paragraph numbers are shown in bold.",
+      "passage": "# No exams, no uniform and no football team: Inside the best school in the world\n\n**1** Welcome to High Tech High, where classes are just as likely to be making skateboards as studying maths, yet 95 % go on to university.\n\n**2** A group of casually dressed teenagers are chattering about their upcoming lessons. The walls around them are hung with artwork. Subject boundaries are fluid. Maths and physics are taught as one. English and history share time. An art and physics scheme resulted in a school full of life-size wooden staircases which led nowhere.\n\n**3** High Tech High has achieved fame thanks to a documentary called *Most Likely To Succeed*, which showed the life of the school and has been screened around the world.\n\n**4** At this school, written exams have been replaced by projects that are displayed to an audience of parents, alumni and locals. The teens don’t carry satchels of books and the corridors are locker-free. But everywhere there’s an air of purpose and good fortune.\n\n**5** This is a school that gets results for its pupils. Pupils are not elite: 15 % have special educational needs, 50 % are low-income and 44 % of the graduates are the first in their family to go on to higher education.\n\n**6** High Tech High was envisioned by Larry Rosenstock, who rethought schooling for the 21st century. He looked at all the elements of a child’s education and he posed the question: How can a system of education that was set up to produce workers for the factories of the 19th and 20th century be relevant to young people today?\n\n**7** In previous generations, workers sat in rows in offices or stood in line by conveyor belts\\*. They needed to learn discipline, patience and an understanding of hierarchy. In the 21st century, employment already looks quite different. With less job security and a fast-changing job market, workers need to learn flexibility, resilience and teamwork. In addition to academic skills, there will also be more focus on technology, politics and language.\n\n**8** The school teaches children aged 14–18. The youngest and most senior years share the ground floor, with the elders acting as positive role models for the newbies.\n\n**9** The school’s approach to teaching and learning reflects Rosenstock’s approach. He discovered that if children made things as they learnt, their comprehension of the topic was improved. Deeper learning is based on encouraging critical thinking, learning to collaborate, and effective presentation skills.\n\n---\n\n\\* *conveyor belts*: a continuously moving strip of rubber or metal which is used in factories for moving objects along",
+      "image": null
+    },
+    {
+      "id": "s3",
+      "title": "Part 2: Reading — Text B",
+      "instructions": "Answer questions 13–25 using **Text B**. Line numbers are shown at the start of each line.",
+      "passage": "# An Extract from *Boyhood: Scenes from provincial life*\n\n*(Line numbers are shown at the start of each line.)*\n\n` 1` He is healthy, full of life and energy, yet seems always to have\n` 2` a cold. In the mornings he wakes up tight-throated, red-eyed,\n` 3` sneezing uncontrollably, his body-temperature soaring and\n` 4` plunging. “I’m sick,” he croaks to his mother. She rests the back\n` 5` of her hand against his forehead.\n\n` 6` There is one more difficult moment to get through, the moment\n` 7` when his father says, “Where’s John?” and mother says, “He’s\n` 8` sick,” and his father snorts and says, “Pretending again.”\n` 9` Through this he lies as quiet as he can, till his father and his\n`10` brother are gone and he can at last settle down to a day of\n`11` reading.\n\n`12` He reads at great speed and with total absorption. During his\n`13` sick spells his mother has to visit the library twice a week to\n`14` take out books for him: two on her cards, another two on his\n`15` own. He avoids the library himself in case the librarian asks\n`16` questions when he brings his books to be stamped.\n\n`17` He knows that if he wants to be a great man, he ought to be reading serious books. He ought to\n`18` be like Abraham Lincoln or James Watt, studying by candlelight while everyone else is sleeping,\n`19` teaching himself Latin and Greek and astronomy. He has not abandoned the idea of being a\n`20` great man; he promises himself he will soon begin serious reading; but for the present all he\n`21` wants to read are stories.\n\n`22` If his father likes Shakespeare, then Shakespeare must be bad, he decides. Nevertheless,\n`23` he begins to read Shakespeare, in the yellowing edition with the tattered edges that his father\n`24` inherited, trying to discover why people say Shakespeare is great. Besides Shakespeare, his\n`25` father owns the poems of Keats. His mother owns the poems of Rupert Brooke. These poetry\n`26` books have pride of place on the mantelshelf in the living-room.\n\n`27` One day his father comes to his room with the Wordsworth book. “You should read these,” he\n`28` says, and points out poems he has ticked in pencil. A few days later he comes back, wanting to\n`29` discuss the poems. “The sounding cataract haunted me like a passion,” his father quotes. He\n`30` refuses to meet his father’s eye, to play the game. It is not long before his father gives up.\n\n`31` He is not sorry about his churlishness. He cannot see how poetry fits into his father’s life; he\n`32` suspects it is just pretence. When his mother says that in order to escape the mockery of her\n`33` sisters she had to take her book and creep away in the loft, he believes her. But he cannot\n`34` imagine his father, as a boy, reading poetry, who nowadays reads nothing but the newspaper.\n\n`35` He watches his father reading the newspaper. He reads: flipping through the pages, cracking\n`36` and slapping the pages as he turns them. When he is done with reading he folds it into a narrow\n`37` panel and does the crossword puzzle.\n\n*Copyright © 1997 by J. M. Coetzee. Excerpt from BOYHOOD: SCENES FROM PROVINCIAL LIFE by J.M. Coetzee.*",
+      "image": null
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "sectionId": "s1",
+      "number": "Writing",
+      "type": "open_response",
+      "prompt": "**Complete one task.** Use an appropriate text type from the options below the task you choose. Write **400 to 450 words**.\n\n**1.** You have seen that some friendships among young people can be harmed because they pressure each other to do things without considering each other’s feelings. You find this frustrating and want to share your thoughts with other young people. Write a text in which you examine the effect of peer-pressure on young people, consider the ways they can be positive influences in their social groups, and suggest how they can respond if they are feeling pressured.\n\n*Text types:* Article · Blog · Letter\n\n**2.** You and your friend planned to travel together after graduation but you fell out because you could not agree on where to go or what to do. Now, you want to resolve the situation with your friend. Write a text in which you express why you think the situation occurred, how your feelings have changed, and offer ideas that both you and your friend might be able to agree to.\n\n*Text types:* Email · Journal entry · Proposal\n\n**3.** You have seen online that a group of students from your city held a protest about the deteriorating state of the local environment. You wish to express your thoughts about this protest. Write a text in which you summarise what you have witnessed online, describe your reactions to it, and evaluate the impact the protest might have.\n\n*Text types:* Diary · Official Report · Social media posting\n\n**At the top of your answer, write the number of the task you chose and the text type you are using** (for example: *Task 2 – Email*).",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "Marked with the English B HL Paper 1 criteria (see rubric): Criterion A Language /12, Criterion B Message /12, Criterion C Conceptual understanding /6 = 30. The candidate completes ONE of tasks 1–3 in one of the text types listed under that task, 400–450 words. Criterion B judges how fully the response covers all aspects of the chosen task; Criterion C judges whether the chosen text type is appropriate and its conventions, register and tone are used. Factual accuracy and the validity of personal opinions are not assessed.",
+      "rubricId": "ib-paper1",
+      "points": 30,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q2",
+      "sectionId": "s2",
+      "number": "1",
+      "type": "multiple_choice",
+      "prompt": "Choose an appropriate ending from the list (A–H) that completes each sentence.\n\n**1.** Some subjects at High Tech High are…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "taught by alumni.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "praised by many famous people.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "graded by other students.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "taught in the same lesson.",
+          "image": null
+        },
+        {
+          "id": "E",
+          "text": "used instead of written assessments.",
+          "image": null
+        },
+        {
+          "id": "F",
+          "text": "organized by subject.",
+          "image": null
+        },
+        {
+          "id": "G",
+          "text": "not needed by students.",
+          "image": null
+        },
+        {
+          "id": "H",
+          "text": "featured in a programme worldwide.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "D",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** D\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q3",
+      "sectionId": "s2",
+      "number": "2",
+      "type": "multiple_choice",
+      "prompt": "Choose an appropriate ending from the list (A–H) that completes each sentence.\n\n**2.** The school became famous when it was…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "taught by alumni.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "praised by many famous people.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "graded by other students.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "taught in the same lesson.",
+          "image": null
+        },
+        {
+          "id": "E",
+          "text": "used instead of written assessments.",
+          "image": null
+        },
+        {
+          "id": "F",
+          "text": "organized by subject.",
+          "image": null
+        },
+        {
+          "id": "G",
+          "text": "not needed by students.",
+          "image": null
+        },
+        {
+          "id": "H",
+          "text": "featured in a programme worldwide.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "H",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** H\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q4",
+      "sectionId": "s2",
+      "number": "3",
+      "type": "multiple_choice",
+      "prompt": "Choose an appropriate ending from the list (A–H) that completes each sentence.\n\n**3.** In this school, projects are…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "taught by alumni.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "praised by many famous people.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "graded by other students.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "taught in the same lesson.",
+          "image": null
+        },
+        {
+          "id": "E",
+          "text": "used instead of written assessments.",
+          "image": null
+        },
+        {
+          "id": "F",
+          "text": "organized by subject.",
+          "image": null
+        },
+        {
+          "id": "G",
+          "text": "not needed by students.",
+          "image": null
+        },
+        {
+          "id": "H",
+          "text": "featured in a programme worldwide.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "E",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** E\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q5",
+      "sectionId": "s2",
+      "number": "4",
+      "type": "multiple_choice",
+      "prompt": "Choose an appropriate ending from the list (A–H) that completes each sentence.\n\n**4.** At this school, reading materials are…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "taught by alumni.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "praised by many famous people.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "graded by other students.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "taught in the same lesson.",
+          "image": null
+        },
+        {
+          "id": "E",
+          "text": "used instead of written assessments.",
+          "image": null
+        },
+        {
+          "id": "F",
+          "text": "organized by subject.",
+          "image": null
+        },
+        {
+          "id": "G",
+          "text": "not needed by students.",
+          "image": null
+        },
+        {
+          "id": "H",
+          "text": "featured in a programme worldwide.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "G",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** G\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q6",
+      "sectionId": "s2",
+      "number": "5",
+      "type": "multiple_choice",
+      "prompt": "Choose the correct answer.\n\nAccording to the text, half of the students at High Tech High…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "have specific learning difficulties.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "get excellent results in their exams.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "have parents who attended university.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "are economically underprivileged.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "D",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** D\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q7",
+      "sectionId": "s2",
+      "number": "6",
+      "type": "multiple_choice",
+      "prompt": "Choose the correct answer.\n\nHigh Tech High was created to reflect…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "the needs of the job market in the 20th century.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "the approach to education in the 20th century.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "the needs of students in the 21st century.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "the approach to work in the 19th century.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "C",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** C\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q8",
+      "sectionId": "s2",
+      "number": "7",
+      "type": "short_answer",
+      "prompt": "Find the words that complete the following sentences. Answer using the words as they appear in paragraphs 7–9.\n\nIn the past, workers needed attributes such as…",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "discipline, patience and an understanding of hierarchy",
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": true,
+      "markScheme": "**Target answer:** discipline, patience and an understanding of hierarchy\n\n**Accept:** Exact wording only\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q9",
+      "sectionId": "s2",
+      "number": "8",
+      "type": "short_answer",
+      "prompt": "Find the words that complete the following sentences. Answer using the words as they appear in paragraphs 7–9.\n\nThese days, employees need to be more adaptable as there is…",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "less job security",
+      "acceptedAnswers": [
+        "a fast-changing job market",
+        "less job security and a fast-changing job market"
+      ],
+      "doNotAccept": [],
+      "exactWording": true,
+      "markScheme": "**Target answer:** • less job security  • a fast-changing job market  • less job security and a fast-changing job market (any one of the three)\n\n**Accept:** Exact wording only\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q10",
+      "sectionId": "s2",
+      "number": "9",
+      "type": "short_answer",
+      "prompt": "Find the words that complete the following sentences. Answer using the words as they appear in paragraphs 7–9.\n\nThe less experienced students are led by the example of those in the…",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "(most) senior years",
+      "acceptedAnswers": [],
+      "doNotAccept": [
+        "senior year"
+      ],
+      "exactWording": true,
+      "markScheme": "**Target answer:** (most) senior years\n\n**Accept:** Exact wording only\n\n**Do not accept:** senior year\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q11",
+      "sectionId": "s2",
+      "number": "10",
+      "type": "short_answer",
+      "prompt": "Find the words that complete the following sentences. Answer using the words as they appear in paragraphs 7–9.\n\nRosenstock found that students’ understanding of a topic was better when they…",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "made things (as they learnt)",
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": true,
+      "markScheme": "**Target answer:** made things (as they learnt)\n\n**Accept:** Exact wording only\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q12",
+      "sectionId": "s2",
+      "number": "11",
+      "type": "short_answer",
+      "prompt": "Find the words that complete the following sentences. Answer using the words as they appear in paragraphs 7–9.\n\nWhen focusing on the development of certain key skills, children can acquire...",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "deeper learning",
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": true,
+      "markScheme": "**Target answer:** deeper learning\n\n**Accept:** Exact wording only\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q13",
+      "sectionId": "s2",
+      "number": "12",
+      "type": "multiple_choice",
+      "prompt": "Choose the correct answer.\n\nThe main aim of this text is to…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "advertise High Tech High.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "show a new trend in high school education.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "criticize traditional teaching methods.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "encourage students to learn in a different way.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "B",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** B\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q14",
+      "sectionId": "s3",
+      "number": "13",
+      "type": "short_answer",
+      "prompt": "Answer the following question.\n\nWhich words in lines 1–11 indicate that the boy’s voice is affected in the morning? Give **one** example.",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "(he) croaks",
+      "acceptedAnswers": [
+        "(in the mornings, he wakes up) tight-throated"
+      ],
+      "doNotAccept": [
+        "(he) croaks to his mother"
+      ],
+      "exactWording": false,
+      "markScheme": "**Target answer:** (he) croaks\n\n**Accept:** (in the mornings, he wakes up) tight-throated\n\n**Do not accept:** (he) croaks to his mother\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q15",
+      "sectionId": "s3",
+      "number": "14",
+      "type": "short_answer",
+      "prompt": "Answer the following question.\n\nWhich words in lines 1–11 show that the father does not believe the boy is unwell?",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "pretending again",
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": true,
+      "markScheme": "**Target answer:** pretending again\n\n**Accept:** Exact wording only\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q16",
+      "sectionId": "s3",
+      "number": "15",
+      "type": "short_answer",
+      "prompt": "Answer the following question.\n\nWhy does the boy ask his mother to go to the library for him?",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "in case the librarian asks questions (when he brings his books to be stamped)",
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** in case the librarian asks questions (when he brings his books to be stamped)\n\n**Accept:** Other wording with the same meaning\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q17",
+      "sectionId": "s3",
+      "number": "16",
+      "type": "short_answer",
+      "prompt": "Answer the following question.\n\nWhy does the boy think he will not be like Abraham Lincoln or James Watt for now?",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "(for the present) all he wants to read are stories",
+      "acceptedAnswers": [
+        "he is not doing any serious reading, but (he) is reading stories instead",
+        "he is reading stories, not serious books"
+      ],
+      "doNotAccept": [
+        "The verbatim copying of “he ought to be reading serious books” OR “he will soon begin serious reading”.",
+        "“he is not doing any serious reading” OR “he is not reading serious books” on its own.",
+        "“he wants to read/is reading stories for now/for the present” without ‘all’ or similar wording (e.g. just / only).",
+        "“all he wants to read is literature”"
+      ],
+      "exactWording": false,
+      "markScheme": "**Target answer:** (for the present) all he wants to read are stories\n\n**Accept:** • he is not doing any serious reading, but (he) is reading stories instead • he is reading stories, not serious books • Other wording with the same meaning\n\n**Do not accept:** • The verbatim copying of “he ought to be reading serious books” OR “he will soon begin serious reading”. • “he is not doing any serious reading” OR “he is not reading serious books” on its own. • “he wants to read/is reading stories for now/for the present” without ‘all’ or similar wording (e.g. just / only). • “all he wants to read is literature”\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q18",
+      "sectionId": "s3",
+      "number": "17",
+      "type": "short_answer",
+      "prompt": "Answer the following question.\n\nWhat opinion does the boy express that shows he disapproves of his father’s literary choices?",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "(if his father likes Shakespeare) then Shakespeare must be bad",
+      "acceptedAnswers": [
+        "if the father prefers Shakespeare, then he must be bad"
+      ],
+      "doNotAccept": [
+        "The addition of “he decides” to the target answer."
+      ],
+      "exactWording": false,
+      "markScheme": "**Target answer:** (if his father likes Shakespeare) then Shakespeare must be bad\n\n**Accept:** Other wording with the same meaning (e.g. “if the father prefers Shakespeare, then he must be bad”)\n\n**Do not accept:** The addition of “he decides” to the target answer.\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q19",
+      "sectionId": "s3",
+      "number": "18",
+      "type": "short_answer",
+      "prompt": "Find the word or phrase in lines 12–26 which means the following:\n\n**concentration**",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "absorption",
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": true,
+      "markScheme": "**Target answer:** absorption\n\n**Accept:** Exact wording only\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q20",
+      "sectionId": "s3",
+      "number": "19",
+      "type": "short_answer",
+      "prompt": "Find the word or phrase in lines 12–26 which means the following:\n\n**periods**",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "spells",
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": true,
+      "markScheme": "**Target answer:** spells\n\n**Accept:** Exact wording only\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q21",
+      "sectionId": "s3",
+      "number": "20",
+      "type": "short_answer",
+      "prompt": "Find the word or phrase in lines 12–26 which means the following:\n\n**torn**",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "tattered",
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": true,
+      "markScheme": "**Target answer:** tattered\n\n**Accept:** Exact wording only\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q22",
+      "sectionId": "s3",
+      "number": "21",
+      "type": "short_answer",
+      "prompt": "Find the word or phrase in lines 12–26 which means the following:\n\n**displayed prominently**",
+      "image": null,
+      "choices": [],
+      "correctChoiceId": null,
+      "answerKey": "have pride of place",
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": true,
+      "markScheme": "**Target answer:** have pride of place\n\n**Accept:** Exact wording only\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q23",
+      "sectionId": "s3",
+      "number": "22",
+      "type": "multiple_choice",
+      "prompt": "Choose the correct answer.\n\nWhen the writer says, “he refuses to meet his father’s eye, to play the game” (lines 29–30), it is implied that…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "the boy’s father is not truly willing to play.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "the boy does not enjoy spending time with his father.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "the poems the father suggests are boring.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "the boy is frightened of his father’s reaction.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "B",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** B\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q24",
+      "sectionId": "s3",
+      "number": "23",
+      "type": "multiple_choice",
+      "prompt": "Choose the correct answer.\n\nThe boy’s mother avoids being teased by her siblings by…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "reading another kind of book.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "pretending she doesn’t like reading.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "moving her bed into the loft.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "hiding to read in isolation.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "D",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** D\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q25",
+      "sectionId": "s3",
+      "number": "24",
+      "type": "multiple_choice",
+      "prompt": "Choose the correct answer.\n\nWhen the boy observes his father reading the newspaper, he notices his father…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "does not read in depth.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "skips to do the crosswords.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "only pretends to read.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "prefers to read poetry.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "A",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** A\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    },
+    {
+      "id": "q26",
+      "sectionId": "s3",
+      "number": "25",
+      "type": "multiple_choice",
+      "prompt": "Choose the correct answer.\n\nIn this extract, the author mainly…",
+      "image": null,
+      "choices": [
+        {
+          "id": "A",
+          "text": "provides an account of the boy’s health.",
+          "image": null
+        },
+        {
+          "id": "B",
+          "text": "portrays the role of literature in the boy’s life.",
+          "image": null
+        },
+        {
+          "id": "C",
+          "text": "narrates an important event in the boy’s life.",
+          "image": null
+        },
+        {
+          "id": "D",
+          "text": "reveals the boy’s ambitions for his adult life.",
+          "image": null
+        }
+      ],
+      "correctChoiceId": "B",
+      "answerKey": null,
+      "acceptedAnswers": [],
+      "doNotAccept": [],
+      "exactWording": false,
+      "markScheme": "**Target answer:** B\n\n**Accept:** —\n\n**Do not accept:** —\n\n**Marks:** 1",
+      "rubricId": null,
+      "points": 1,
+      "criteria": null,
+      "paperOnly": false
+    }
+  ],
+  "keyLock": {
+    "locked": true,
+    "lockedAt": "2026-12-02T00:00:00.000Z",
+    "lockedBy": "Official mark scheme import",
+    "note": "Entered verbatim from the official mark schemes"
+  },
+  "pendingChange": null,
+  "keyHistory": [
+    {
+      "at": "2026-12-02T00:00:00.000Z",
+      "action": "lock",
+      "by": "Official mark scheme import",
+      "note": "Initial key entered from official mark schemes"
+    }
+  ],
+  "verified": true,
+  "importNotes": [
+    "The 2026 reading booklet contains only Text A (Q1–12) and Text B (Q13–25) of the May 2021 Paper 2; Text C (Q26–37, 15 marks) of that markscheme is not in the paper and was left out. Reading total 25, as printed on the paper.",
+    "The Paper 1 markscheme supplied (May 2024, 2224–2251M) contains only the generic criteria A/B/C, no task-specific notes, so the three 2026 writing tasks are marked on the criteria alone.",
+    "Writing is one question worth 30: the student writes the chosen task number and text type at the top of the answer.",
+    "Text A images marked 'Non-essential image removed' in the source were omitted. Text B is shown with a line number on every line so line references in Q13–22 work on screen."
+  ],
+  "wholeMarks": true
+}

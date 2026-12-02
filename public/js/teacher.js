@@ -253,16 +253,25 @@ async function renderAttempt(attemptId) {
     const a = attempt.answers[q.id];
     const g = attempt.grades[q.id];
     const sec = passages[q.sectionId];
-    const answerHtml = q.type === 'multiple_choice'
-      ? (a && a.choiceId
-          ? `<div class="ans-block">Chose <b>${esc(a.choiceId)}</b> — ${esc((q.choices.find((c) => c.id === a.choiceId) || {}).text || '')}</div>`
-          : '<div class="ans-block muted">No answer</div>')
+    const choiceText = (id) => esc((q.choices.find((c) => c.id === id) || {}).text || '');
+    const picked = a ? (Array.isArray(a.choiceIds) && a.choiceIds.length ? a.choiceIds : a.choiceId ? [a.choiceId] : []) : [];
+    const answerHtml = (q.type === 'multiple_choice' || q.type === 'multi_select') && picked.length
+      ? `<div class="ans-block">${picked.map((id) => `Chose <b>${esc(id)}</b> - ${choiceText(id)}`).join('\n')}</div>`
       : (a && a.text && a.text.trim()
           ? `<div class="ans-block">${esc(a.text)}</div>`
           : '<div class="ans-block muted">No answer</div>');
+    const rubric = q.rubricId ? (test.rubrics || []).find((r) => r.id === q.rubricId) : null;
     const keyHtml = q.type === 'multiple_choice'
-      ? (q.correctChoiceId ? `<div class="key-block">Correct: <b>${esc(q.correctChoiceId)}</b> — ${esc((q.choices.find((c) => c.id === q.correctChoiceId) || {}).text || '')}</div>` : '<div class="muted">No key set — assign it in the test editor.</div>')
-      : (q.answerKey ? `<div class="key-block">Key: ${esc(q.answerKey)}</div>` : '<div class="muted">No answer key — marked by criteria below.</div>');
+      ? (q.correctChoiceId ? `<div class="key-block">Correct: <b>${esc(q.correctChoiceId)}</b> - ${choiceText(q.correctChoiceId)}</div>` : '<div class="muted">No key set - assign it in the test editor.</div>')
+      : q.type === 'multi_select'
+      ? ((q.correctChoiceIds || []).length ? `<div class="key-block">Correct (1 mark each): ${(q.correctChoiceIds || []).map((id) => `<b>${esc(id)}</b> - ${choiceText(id)}`).join('; ')}</div>` : '<div class="muted">No key set.</div>')
+      : [
+          q.answerKey ? `<div class="key-block"><b>Target answer:</b> ${esc(q.answerKey)}${q.exactWording ? ' <span class="chip">exact wording only</span>' : ''}</div>` : '',
+          (q.acceptedAnswers || []).length ? `<div class="ms-box"><b>Accept:</b><ul class="key-list">${q.acceptedAnswers.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '',
+          (q.doNotAccept || []).length ? `<div class="ms-box bad"><b>Do not accept:</b><ul class="key-list">${q.doNotAccept.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '',
+          q.markScheme ? `<details class="ms-box" ${q.answerKey ? '' : 'open'}><summary style="cursor:pointer"><b>Official mark scheme</b></summary>${md(q.markScheme)}</details>` : '',
+          rubric ? `<details class="rubric-box"><summary style="cursor:pointer"><b>Rubric: ${esc(rubric.title)} (${rubric.points} marks)</b></summary>${md(rubric.text)}</details>` : '',
+        ].join('') || '<div class="muted">No answer key - marked by criteria below.</div>';
     const srcChip = g ? ({ auto: '<span class="chip">Auto-marked</span>', ai: '<span class="chip accent">AI-marked' + (g.aiConfidence ? ' · ' + esc(g.aiConfidence) : '') + '</span>', teacher: '<span class="chip good">Teacher</span>' })[g.source] || '' : '<span class="chip warn">Unmarked</span>';
 
     const card = el(`<div class="card qcard">
@@ -275,12 +284,13 @@ async function renderAttempt(attemptId) {
       ${q.image ? `<img class="qimg" src="${esc(q.image)}" alt="">` : ''}
       <div class="ans-label">Student answer</div>${answerHtml}
       <div class="ans-label">Key / criteria</div>${keyHtml}
-      ${q.type !== 'multiple_choice' ? `
-        <div class="ans-label">Marking criteria — the AI checker applies these; edit and save, then re-run AI if needed</div>
+      ${q.type !== 'multiple_choice' && q.type !== 'multi_select' ? `
+        <div class="ans-label">Extra notes for the AI checker${test.keyLock && test.keyLock.locked ? ' - the key is locked, so saving sends this for approval' : ''}</div>
         <div class="row" style="align-items:flex-start">
-          <textarea class="input" data-crit rows="3" placeholder="What earns each point? e.g. 1 pt correct method, 1 pt correct answer; -0.5 for spelling in section B…" style="flex:1">${esc(q.criteria || '')}</textarea>
-          <button class="btn btn-soft btn-sm" data-critsave>Save criteria</button>
+          <textarea class="input" data-crit rows="2" placeholder="Anything the mark scheme leaves open…" style="flex:1">${esc(q.criteria || '')}</textarea>
+          <button class="btn btn-soft btn-sm" data-critsave>Save notes</button>
         </div>` : ''}
+      ${g && g.breakdown && g.breakdown.length ? `<div class="ans-label">AI mark by strand / marking point</div><div class="breakdown">${g.breakdown.map((b) => `<span class="chip accent">${esc(b.criterion)}: ${b.score}${b.max != null ? ' / ' + b.max : ''}</span>`).join('')}</div>` : ''}
       ${g && g.feedback ? `<div class="ans-label">AI feedback</div><div class="ai-fb">${esc(g.feedback)}</div>` : ''}
       <div class="grade-row">
         ${srcChip}
@@ -297,8 +307,8 @@ async function renderAttempt(attemptId) {
     const critBtn = card.querySelector('[data-critsave]');
     if (critBtn) critBtn.onclick = async () => {
       q.criteria = critInput.value.trim() || null;
-      await tapi('/api/teacher/tests/' + test.id, { method: 'PUT', body: test });
-      toast('Criteria saved for question ' + q.number);
+      const r = await tapi('/api/teacher/tests/' + test.id, { method: 'PUT', body: { ...test, changeNote: 'AI notes for question ' + q.number + ' (from attempt review)' } });
+      toast(r.pending ? 'Key is locked - notes sent for approval' : 'Notes saved for question ' + q.number);
     };
     const fbInput = card.querySelector('textarea:not([data-crit])');
     card.querySelector('.btn-primary').onclick = async () => {
@@ -349,16 +359,16 @@ async function renderTests() {
     if (!list.length) return '';
     return `<div class="section-title"><span>${label}</span></div>
     <div class="card" style="overflow-x:auto"><table class="tbl">
-      <tr><th>Test</th><th>Grade</th><th>Subject</th><th>Questions</th><th>Points</th><th>Keys missing</th><th>Visible</th><th></th></tr>
+      <tr><th>Test</th><th>Grade</th><th>Subject</th><th>Questions</th><th>Points</th><th>Answer key</th><th>Visible</th><th></th></tr>
       ${list.map((t) => `
         <tr class="rowlink" data-id="${t.id}">
           <td><b>${esc(t.title)}</b>${t.titleKa ? `<div class="muted">${esc(t.titleKa)}</div>` : ''}</td>
           <td>${esc(GRADE_LABEL(t.grade))}</td>
           <td>${(SUBJECT_META[t.subject] || {}).icon || ''} ${(SUBJECT_META[t.subject] || {}).label || t.subject}</td>
           <td>${t.questionCount}</td>
-          <td>${t.totalPoints}</td>
-          <td>${t.keysMissing ? `<span class="chip warn">${t.keysMissing}</span>` : '<span class="chip good">0</span>'}</td>
-          <td>${t.published ? '<span class="chip good"><span class="dot"></span>Published</span>' : '<span class="chip">Hidden</span>'}</td>
+          <td>${t.totalPoints}${t.totalMarks != null && t.totalMarks !== t.totalPoints ? ` <span class="chip bad" title="Official total ${t.totalMarks}">≠ ${t.totalMarks}</span>` : ''}</td>
+          <td>${t.officialKey ? '<span class="chip good">Official</span> ' : ''}${t.locked ? '<span class="chip good">🔒 Locked</span> ' : ''}${t.pendingChange ? '<span class="chip warn">Approval pending</span> ' : ''}${t.keysMissing ? `<span class="chip warn">${t.keysMissing} missing</span>` : ''}</td>
+          <td>${t.archived ? '<span class="chip">Archived</span>' : t.published ? '<span class="chip good"><span class="dot"></span>Published</span>' : '<span class="chip">Hidden</span>'}</td>
           <td><span class="btn btn-soft btn-sm">Edit</span></td>
         </tr>`).join('')}
     </table></div>`;
@@ -368,66 +378,215 @@ async function renderTests() {
 }
 
 /* ---------- test editor ---------- */
+const lines = (arr) => (Array.isArray(arr) ? arr.join('\n') : '');
+const unlines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean);
+const qTypeLabel = { multiple_choice: 'Multiple choice', multi_select: 'Tick several boxes', short_answer: 'Short answer', open_response: 'Open response' };
+
+// asks for the approver's name + password (and a note) in a small dialog
+function approverDialog(title, text, { needNote = false, noteLabel = 'Note' } = {}) {
+  return new Promise((resolve) => {
+    const bg = el(`
+    <div class="modal-bg"><form class="modal">
+      <h3>${esc(title)}</h3>
+      <p class="muted" style="margin-bottom:14px;font-size:13.5px">${text}</p>
+      <div class="field"><label>Your name</label><input class="input" data-name required></div>
+      <div class="field"><label>Approver password</label><input class="input" type="password" data-pw required></div>
+      ${needNote ? `<div class="field"><label>${esc(noteLabel)}</label><textarea class="input" rows="2" data-note required></textarea></div>` : ''}
+      <div class="row" style="margin-top:18px;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost" data-x>Cancel</button>
+        <button class="btn btn-primary">Confirm</button>
+      </div>
+    </form></div>`);
+    const form = bg.querySelector('form');
+    bg.querySelector('[data-x]').onclick = () => { bg.remove(); resolve(null); };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const out = {
+        name: form.querySelector('[data-name]').value.trim(),
+        approverPassword: form.querySelector('[data-pw]').value,
+        note: needNote ? form.querySelector('[data-note]').value.trim() : undefined,
+      };
+      bg.remove();
+      resolve(out);
+    };
+    document.body.appendChild(bg);
+    form.querySelector('[data-name]').focus();
+  });
+}
+
+const FIELD_LABEL = {
+  answerKey: 'Target answer', acceptedAnswers: 'Also accept', doNotAccept: 'Do not accept', exactWording: 'Exact wording only',
+  markScheme: 'Mark scheme', rubricId: 'Rubric', criteria: 'AI notes', points: 'Marks', number: 'Number', prompt: 'Prompt',
+  type: 'Question type', choices: 'Choices', correctChoiceId: 'Correct choice', correctChoiceIds: 'Correct boxes',
+  selectCount: 'Boxes to tick', sectionId: 'Section', passage: 'Text / passage', instructions: 'Instructions', title: 'Title',
+  text: 'Rubric text', aiRules: 'Test marking rules', totalMarks: 'Official total', markSchemeSource: 'Key source',
+};
+
+function lockPanel(test) {
+  const lock = test.keyLock || {};
+  const p = test.pendingChange;
+  const hist = (test.keyHistory || []).slice().reverse();
+  const actionLabel = { lock: 'Locked', unlock: 'Unlocked', approve: 'Approved change', reject: 'Rejected change' };
+  const historyHtml = hist.length ? `
+    <details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Key history (${hist.length})</summary>
+      <ul style="margin:8px 0 0 18px;font-size:13px;display:grid;gap:4px">${hist.map((h) => `<li><b>${esc(actionLabel[h.action] || h.action)}</b> · ${fmtDate(h.at)} · ${esc(h.by || '')}${h.proposedBy ? ' (proposed by ' + esc(h.proposedBy) + ')' : ''}${h.note ? ' - ' + esc(h.note) : ''}${h.changes && h.changes.length ? `<div class="muted">${h.changes.map(esc).join('; ')}</div>` : ''}</li>`).join('')}</ul>
+    </details>` : '';
+  const pendingHtml = p ? `
+    <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
+      <div class="row"><span class="chip warn"><span class="dot"></span>Change waiting for approval</span>
+        <span class="muted">proposed ${fmtDate(p.proposedAt)} by ${esc(p.proposedBy || 'Teacher')}</span></div>
+      ${p.note ? `<p style="margin-top:8px;font-size:14px">${esc(p.note)}</p>` : ''}
+      <div style="overflow-x:auto;margin-top:10px"><table class="tbl diff-tbl">
+        <tr><th>Where</th><th>Field</th><th>Approved now</th><th>Proposed</th></tr>
+        ${p.changes.map((c) => `<tr><td><b>${esc(c.where)}</b></td><td>${esc(FIELD_LABEL[c.field] || c.field)}</td>
+          <td><div class="diff-old">${esc(c.before) || '<span class="muted">(empty)</span>'}</div></td>
+          <td><div class="diff-new">${esc(c.after) || '<span class="muted">(empty)</span>'}</div></td></tr>`).join('')}
+      </table></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn btn-primary btn-sm" id="approveChange">Approve change (approver)</button>
+        <button class="btn btn-danger btn-sm" id="rejectChange">Reject / withdraw</button>
+      </div>
+    </div>` : '';
+  return `
+  <div class="card card-pad lock-card ${lock.locked ? 'locked' : ''}" style="margin-bottom:18px">
+    <div class="row">
+      ${lock.locked
+        ? `<span class="chip good"><span class="dot"></span>🔒 Answer key locked</span>
+           <span class="muted">${lock.lockedBy ? 'by ' + esc(lock.lockedBy) + ' · ' : ''}${fmtDate(lock.lockedAt)}</span>`
+        : '<span class="chip warn"><span class="dot"></span>Answer key not locked</span><span class="muted">Anyone signed in can change keys and marks.</span>'}
+      <span class="spacer"></span>
+      ${lock.locked
+        ? '<button class="btn btn-ghost btn-sm" id="unlockKey">Unlock (approver)</button>'
+        : '<button class="btn btn-soft btn-sm" id="lockKey">Lock key (approver)</button>'}
+    </div>
+    ${lock.locked ? `<p class="muted" style="margin-top:10px;font-size:13.5px">Questions, texts, answers, marks, rubrics and AI rules can't change without approval: saving sends your edit to an approver, and marking keeps using the approved key meanwhile. Title, duration, pass mark, instructions and visibility save straight away.</p>` : ''}
+    ${test.markSchemeSource ? `<p style="margin-top:8px;font-size:13.5px">📄 <b>Key source:</b> ${esc(test.markSchemeSource)}</p>` : ''}
+    ${pendingHtml}
+    ${historyHtml}
+  </div>`;
+}
+
 async function renderTestEditor(testId) {
   const test = await tapi('/api/teacher/tests/' + testId);
+  const locked = !!(test.keyLock && test.keyLock.locked);
+  if (!Array.isArray(test.rubrics)) test.rubrics = [];
+  const sumPts = () => test.questions.reduce((s, q) => s + (q.points || 0), 0);
   shell('tests', `
     <div class="row" style="margin-bottom:18px">
       <a class="btn btn-ghost btn-sm" href="#/tests">← All tests</a>
       <span class="spacer"></span>
       <label class="row" style="gap:8px;font-weight:600;font-size:14px">
-        <input type="checkbox" id="pub" ${test.published !== false ? 'checked' : ''} style="width:17px;height:17px;accent-color:var(--accent)"> Published (visible to students)
+        <input type="checkbox" id="pub" ${test.published !== false ? 'checked' : ''} ${test.archived ? 'disabled' : ''} style="width:17px;height:17px;accent-color:var(--accent)"> Published (visible to students)
       </label>
-      <button class="btn btn-primary" id="saveTest">Save changes</button>
+      <button class="btn btn-primary" id="saveTest">${locked ? 'Save (key changes go for approval)' : 'Save changes'}</button>
     </div>
+    ${test.archived ? '<div class="card card-pad" style="margin-bottom:18px;background:var(--warn-bg);color:var(--warn)"><b>Archived version.</b> Kept only so earlier attempts can still be reviewed; students never see it.</div>' : ''}
+    ${lockPanel(test)}
     <div class="card card-pad" style="margin-bottom:18px">
       <div class="grid" style="grid-template-columns:2fr 1fr 1fr 1fr">
         <div class="field"><label>Title</label><input class="input" id="tTitle" value="${esc(test.title)}"></div>
         <div class="field"><label>Georgian title</label><input class="input" id="tTitleKa" value="${esc(test.titleKa || '')}"></div>
         <div class="field"><label>Duration (minutes)</label><input class="input" id="tDur" type="number" min="5" value="${test.durationMinutes}"></div>
-        <div class="field"><label>Pass mark (of <span id="totalPts">${test.questions.reduce((s, q) => s + (q.points || 0), 0)}</span> pts)</label>
+        <div class="field"><label>Pass mark (of <span id="totalPts">${sumPts()}</span> pts)</label>
           <input class="input" id="tPass" type="number" min="0" step="0.5" value="${test.passMark == null ? '' : test.passMark}" placeholder="not set"></div>
       </div>
+      <div class="grid" style="grid-template-columns:1fr 3fr">
+        <div class="field"><label>Official total marks</label><input class="input" id="tTotal" type="number" min="0" step="0.5" value="${test.totalMarks == null ? '' : test.totalMarks}" placeholder="from the paper"></div>
+        <div class="field"><label>Mark scheme source</label><input class="input" id="tSource" value="${esc(test.markSchemeSource || '')}" placeholder="e.g. Cambridge Lower Secondary Stage 6 English Paper 1 mark scheme"></div>
+      </div>
+      <div id="totalWarn"></div>
       <div class="field"><label>Instructions shown to the student (markdown)</label>
         <textarea class="input" id="tInstr" rows="3">${esc(test.instructions || '')}</textarea></div>
-      <div class="field" style="margin-bottom:0"><label>AI marking rules for this test — criteria, conditions, style of feedback (used by the AI checker)</label>
-        <textarea class="input" id="tRules" rows="4" placeholder="e.g. Spelling mistakes lose 0.5 pt only in Section B. Accept answers in Georgian or English. Award method marks even if the final answer is wrong.">${esc(test.aiRules || '')}</textarea></div>
+      <div class="field" style="margin-bottom:0"><label>Test-wide marking rules (used by the AI checker)</label>
+        <textarea class="input" id="tRules" rows="4" placeholder="e.g. the mark scheme's general marking principles">${esc(test.aiRules || '')}</textarea></div>
     </div>
     ${(test.importNotes && test.importNotes.length) ? `
     <details class="card card-pad" style="margin-bottom:18px">
-      <summary style="cursor:pointer;font-weight:700;font-size:15px">📋 Digitization notes (${test.importNotes.length}) — things the AI import flagged for teacher review</summary>
+      <summary style="cursor:pointer;font-weight:700;font-size:15px">📋 Digitization notes (${test.importNotes.length}) - things to check</summary>
       <ul style="margin:12px 0 0 18px;font-size:13.5px;color:var(--ink-2);display:grid;gap:6px">
-        ${test.importNotes.map((n) => `<li>${esc(n)}</li>`).join("")}
+        ${test.importNotes.map((n) => `<li>${esc(n)}</li>`).join('')}
       </ul>
-    </details>` : ""}
+    </details>` : ''}
+    <div class="section-title"><span>Marking rubrics (<span id="rCount">${test.rubrics.length}</span>)</span></div>
+    <div class="grid" id="rubeds" style="margin-bottom:10px"></div>
+    <div class="row" style="margin-bottom:22px"><button class="btn btn-soft btn-sm" id="addR">+ Add rubric</button>
+      <span class="muted">Level descriptors / marking grids for writing and open tasks. Link a rubric to a question below.</span></div>
     <div class="section-title"><span>Questions (<span id="qCount">${test.questions.length}</span>)</span></div>
     <div class="grid" id="qeds"></div>
     <div class="row" style="margin-top:16px">
       <button class="btn btn-soft" id="addQ">+ Add question</button>
-      <span class="muted">New questions appear at the end — set the number, marks, type and content, then Save changes.</span>
+      <span class="muted">New questions appear at the end - set the number, marks, type and content, then save.</span>
     </div>
-  `, esc(test.title), `${esc(GRADE_LABEL(test.grade))} · ${test.questions.length} questions · add or edit questions, marks, correct answers and criteria.`);
+  `, esc(test.title), `${esc(GRADE_LABEL(test.grade))} · ${test.questions.length} questions · questions, answer keys, mark schemes and rubrics.`);
 
   const qeds = document.getElementById('qeds');
   const refreshTotals = () => {
-    document.getElementById('totalPts').textContent = test.questions.reduce((s, q) => s + (q.points || 0), 0);
+    const sum = sumPts();
+    document.getElementById('totalPts').textContent = sum;
     document.getElementById('qCount').textContent = test.questions.length;
+    const official = Number(document.getElementById('tTotal').value);
+    document.getElementById('totalWarn').innerHTML = document.getElementById('tTotal').value !== '' && official !== sum
+      ? `<div class="chip bad" style="margin:-4px 0 14px"><span class="dot"></span>Questions add up to ${sum}, but the paper's total is ${official}</div>`
+      : (document.getElementById('tTotal').value !== '' ? `<div class="chip good" style="margin:-4px 0 14px"><span class="dot"></span>Questions add up to the official total (${sum})</div>` : '');
   };
+  document.getElementById('tTotal').oninput = refreshTotals;
   const sectionOptions = (sel) =>
     (test.sections || []).map((s) => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.title || s.id)}</option>`).join('');
+  const rubricOptions = (sel) => `<option value="">- none -</option>` +
+    test.rubrics.map((r) => `<option value="${esc(r.id)}" ${r.id === sel ? 'selected' : ''}>${esc(r.title || r.id)} (${r.points || '?'} marks)</option>`).join('');
 
+  // ---- rubrics ----
+  const rubeds = document.getElementById('rubeds');
+  function rCard(r) {
+    const card = el(`<div class="card qcard">
+      <div class="qhead" style="flex-wrap:wrap;gap:8px">
+        <input class="input" data-f="title" value="${esc(r.title || '')}" placeholder="Rubric title" style="flex:1;font-weight:700">
+        <label class="muted">marks</label>
+        <input class="input score-input" data-f="points" type="number" min="0" step="0.5" value="${r.points || ''}">
+        <button class="btn btn-danger btn-sm" data-del title="Delete rubric">✕</button>
+      </div>
+      <details><summary class="muted" style="cursor:pointer">Show / edit the full rubric (${(r.text || '').length} characters)</summary>
+        <textarea class="input" data-f="text" rows="18" style="margin-top:8px;font-family:ui-monospace,monospace;font-size:12.5px">${esc(r.text || '')}</textarea>
+        <div class="md-preview" style="margin-top:10px"></div>
+      </details>
+    </div>`);
+    const prev = card.querySelector('.md-preview');
+    prev.innerHTML = md(r.text);
+    card.querySelector('[data-f="title"]').oninput = (e) => (r.title = e.target.value);
+    card.querySelector('[data-f="points"]').oninput = (e) => (r.points = Number(e.target.value) || null);
+    card.querySelector('[data-f="text"]').oninput = (e) => { r.text = e.target.value; prev.innerHTML = md(r.text); };
+    card.querySelector('[data-del]').onclick = () => {
+      const used = test.questions.filter((q) => q.rubricId === r.id).map((q) => q.number);
+      if (used.length) return toast('Used by question ' + used.join(', ') + ' - unlink it first');
+      test.rubrics = test.rubrics.filter((x) => x !== r);
+      card.remove();
+      document.getElementById('rCount').textContent = test.rubrics.length;
+    };
+    return card;
+  }
+  test.rubrics.forEach((r) => rubeds.appendChild(rCard(r)));
+  document.getElementById('addR').onclick = () => {
+    let n = test.rubrics.length + 1;
+    while (test.rubrics.find((x) => x.id === 'r' + n)) n++;
+    const r = { id: 'r' + n, title: 'New rubric', points: null, text: '' };
+    test.rubrics.push(r);
+    rubeds.appendChild(rCard(r));
+    document.getElementById('rCount').textContent = test.rubrics.length;
+    qeds.querySelectorAll('[data-rubric]').forEach((s) => { const v = s.value; s.innerHTML = rubricOptions(v); });
+  };
+
+  // ---- questions ----
   function qCard(q) {
     const card = el(`<div class="card qcard">
       <div class="qhead" style="flex-wrap:wrap;gap:8px">
         <label class="muted">№</label>
-        <input class="input" data-f="number" value="${esc(q.number)}" style="width:70px;text-align:center;font-weight:700">
+        <input class="input" data-f="number" value="${esc(q.number)}" style="width:80px;text-align:center;font-weight:700">
         <select class="input" data-f="section" style="width:auto" title="Section">${sectionOptions(q.sectionId)}</select>
         <span class="spacer"></span>
         <select class="input" data-f="type" style="width:auto">
-          <option value="multiple_choice" ${q.type === 'multiple_choice' ? 'selected' : ''}>Multiple choice</option>
-          <option value="short_answer" ${q.type === 'short_answer' ? 'selected' : ''}>Short answer</option>
-          <option value="open_response" ${q.type === 'open_response' ? 'selected' : ''}>Open response</option>
+          ${Object.entries(qTypeLabel).map(([v, l]) => `<option value="${v}" ${q.type === v ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
-        <label class="muted">pts</label>
+        <label class="muted">marks</label>
         <input class="input score-input" data-f="points" type="number" min="0" step="0.5" value="${q.points}">
         <button class="btn btn-danger btn-sm" data-del title="Delete this question">✕</button>
       </div>
@@ -438,24 +597,39 @@ async function renderTestEditor(testId) {
     </div>`);
     const zone = card.querySelector('[data-zone]');
     const typeSel = card.querySelector('[data-f="type"]');
+    const field = (html, onInput) => {
+      const f = el(html);
+      const inp = f.querySelector('input:not([type=checkbox]),textarea,select');
+      if (inp) inp.oninput = inp.onchange = (e) => onInput(e.target.value);
+      zone.appendChild(f);
+      return f;
+    };
     const renderZone = () => {
       const type = typeSel.value;
       zone.innerHTML = '';
-      if (type === 'multiple_choice') {
+      if (type === 'multiple_choice' || type === 'multi_select') {
+        const multi = type === 'multi_select';
         if (!Array.isArray(q.choices)) q.choices = [];
-        zone.appendChild(el('<div class="ans-label" style="margin-top:0">Choices — select the correct one</div>'));
+        if (multi && !Array.isArray(q.correctChoiceIds)) q.correctChoiceIds = q.correctChoiceId ? [q.correctChoiceId] : [];
+        zone.appendChild(el(`<div class="ans-label" style="margin-top:0">Choices - ${multi ? 'tick every correct box (1 mark each)' : 'select the correct one'}</div>`));
         q.choices.forEach((c) => {
+          const checked = multi ? q.correctChoiceIds.includes(c.id) : q.correctChoiceId === c.id;
           const row = el(`<div class="choice-edit">
-            <input type="radio" name="key-${q.id}" ${q.correctChoiceId === c.id ? 'checked' : ''} title="Mark as correct">
+            <input type="${multi ? 'checkbox' : 'radio'}" name="key-${q.id}" ${checked ? 'checked' : ''} title="Mark as correct">
             <span class="cid" style="font-weight:700;color:var(--accent)">${esc(c.id)}</span>
             <input class="input" value="${esc(c.text)}" style="flex:1" placeholder="Choice text…">
             <button class="btn btn-ghost btn-sm" data-rmc title="Remove choice">✕</button>
           </div>`);
-          row.querySelector('input[type=radio]').onchange = () => (q.correctChoiceId = c.id);
+          const box = row.querySelector('input[type=radio],input[type=checkbox]');
+          box.onchange = () => {
+            if (multi) q.correctChoiceIds = box.checked ? [...new Set([...q.correctChoiceIds, c.id])] : q.correctChoiceIds.filter((x) => x !== c.id);
+            else q.correctChoiceId = c.id;
+          };
           row.querySelector('input.input').oninput = (e) => (c.text = e.target.value);
           row.querySelector('[data-rmc]').onclick = () => {
             q.choices = q.choices.filter((x) => x !== c);
             if (q.correctChoiceId === c.id) q.correctChoiceId = null;
+            if (multi) q.correctChoiceIds = q.correctChoiceIds.filter((x) => x !== c.id);
             renderZone();
           };
           zone.appendChild(row);
@@ -464,27 +638,42 @@ async function renderTestEditor(testId) {
         const addBtn = el('<button class="btn btn-soft btn-sm">+ Add choice</button>');
         addBtn.onclick = () => {
           const used = new Set(q.choices.map((c) => c.id));
-          const letters = 'ABCDEFGHIJ'.split('');
-          const nextId = letters.find((L) => !used.has(L)) || 'X' + (q.choices.length + 1);
+          const nextId = 'ABCDEFGHIJKLMNOP'.split('').find((L) => !used.has(L)) || 'X' + (q.choices.length + 1);
           q.choices.push({ id: nextId, text: '', image: null });
           renderZone();
         };
-        const clearBtn = el('<button class="btn btn-ghost btn-sm">No correct answer (send to AI/manual)</button>');
-        clearBtn.onclick = () => { q.correctChoiceId = null; renderZone(); };
         btnRow.appendChild(addBtn);
-        btnRow.appendChild(clearBtn);
+        if (multi) {
+          const sc = el(`<label class="row muted" style="gap:6px">Student may tick <input class="input score-input" type="number" min="1" value="${q.selectCount || q.correctChoiceIds.length || ''}"> boxes</label>`);
+          sc.querySelector('input').oninput = (e) => (q.selectCount = Number(e.target.value) || null);
+          btnRow.appendChild(sc);
+        } else {
+          const clearBtn = el('<button class="btn btn-ghost btn-sm">No correct answer (send to AI/manual)</button>');
+          clearBtn.onclick = () => { q.correctChoiceId = null; renderZone(); };
+          btnRow.appendChild(clearBtn);
+        }
         zone.appendChild(btnRow);
-      } else if (type === 'short_answer') {
-        const f = el(`<div class="field" style="margin:0"><label>Answer key — exact expected answer(s), separate alternatives with “|”</label>
-          <input class="input" value="${esc(q.answerKey || '')}" placeholder="e.g. 42 | forty-two"></div>`);
-        f.querySelector('input').oninput = (e) => (q.answerKey = e.target.value || null);
-        zone.appendChild(f);
+      } else {
+        const g = el('<div class="grid key-grid"></div>');
+        zone.appendChild(g);
+        const add = (html, onInput) => { const f = field(html, onInput); g.appendChild(f); };
+        add(`<div class="field" style="margin:0"><label>Target answer <span class="muted">(full marks; words in brackets optional)</span></label>
+          <textarea class="input" rows="2" placeholder="${type === 'short_answer' ? 'e.g. (most) senior years' : 'leave empty for multi-mark / extended answers'}">${esc(q.answerKey || '')}</textarea></div>`, (v) => (q.answerKey = v.trim() || null));
+        add(`<div class="field" style="margin:0"><label>Also accept <span class="muted">(one full-mark answer per line)</span></label>
+          <textarea class="input" rows="2" placeholder="e.g. monster&#10;ultimate challenge">${esc(lines(q.acceptedAnswers))}</textarea></div>`, (v) => (q.acceptedAnswers = unlines(v)));
+        add(`<div class="field" style="margin:0"><label>Do not accept <span class="muted">(one per line - scores 0)</span></label>
+          <textarea class="input" rows="2" placeholder="e.g. senior year">${esc(lines(q.doNotAccept))}</textarea></div>`, (v) => (q.doNotAccept = unlines(v)));
+        const ex = el(`<label class="row" style="gap:8px;font-size:14px;margin-top:10px"><input type="checkbox" ${q.exactWording ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)"> Exact wording only (no paraphrase)</label>`);
+        ex.querySelector('input').onchange = (e) => (q.exactWording = e.target.checked);
+        zone.appendChild(ex);
       }
-      if (type !== 'multiple_choice') {
-        const f = el(`<div class="field" style="margin:10px 0 0"><label>AI marking criteria for this question</label>
-          <textarea class="input" rows="3" placeholder="What earns each point? e.g. 1 pt correct method, 1 pt correct final answer.">${esc(q.criteria || '')}</textarea></div>`);
-        f.querySelector('textarea').oninput = (e) => (q.criteria = e.target.value || null);
-        zone.appendChild(f);
+      if (type !== 'multiple_choice' && type !== 'multi_select') {
+        field(`<div class="field" style="margin:10px 0 0"><label>Official mark scheme for this question (verbatim)</label>
+          <textarea class="input" rows="${Math.min(12, Math.max(3, Math.ceil((q.markScheme || '').length / 100)))}" placeholder="Award 1 mark for each of… (copy from the mark scheme)">${esc(q.markScheme || '')}</textarea></div>`, (v) => (q.markScheme = v || null));
+        field(`<div class="field" style="margin:10px 0 0"><label>Rubric (level-marked tasks)</label>
+          <select class="input" data-rubric>${rubricOptions(q.rubricId)}</select></div>`, (v) => (q.rubricId = v || null));
+        field(`<div class="field" style="margin:10px 0 0"><label>Extra notes for the AI checker <span class="muted">(school's own, optional)</span></label>
+          <textarea class="input" rows="2" placeholder="Anything the mark scheme leaves open">${esc(q.criteria || '')}</textarea></div>`, (v) => (q.criteria = v || null));
       }
     };
     typeSel.onchange = () => { q.type = typeSel.value; renderZone(); };
@@ -493,7 +682,7 @@ async function renderTestEditor(testId) {
     card.querySelector('[data-f="points"]').oninput = (e) => { q.points = Number(e.target.value) || 0; refreshTotals(); };
     card.querySelector('[data-f="prompt"]').oninput = (e) => (q.prompt = e.target.value);
     card.querySelector('[data-del]').onclick = () => {
-      if (!confirm(`Delete question ${q.number}? Existing attempts keep their marks for it, but students won't see it any more. Save changes to apply.`)) return;
+      if (!confirm(`Delete question ${q.number}? Existing attempts keep their marks for it, but students won't see it any more. Save to apply.`)) return;
       test.questions = test.questions.filter((x) => x !== q);
       card.remove();
       refreshTotals();
@@ -503,6 +692,7 @@ async function renderTestEditor(testId) {
   }
 
   test.questions.forEach((q) => qeds.appendChild(qCard(q)));
+  refreshTotals();
 
   document.getElementById('addQ').onclick = () => {
     let n = test.questions.length + 1;
@@ -533,28 +723,69 @@ async function renderTestEditor(testId) {
     card.querySelector('[data-f="prompt"]').focus();
   };
 
+  // ---- lock / approval ----
+  const reload = () => renderTestEditor(testId);
+  const lockBtn = document.getElementById('lockKey');
+  if (lockBtn) lockBtn.onclick = async () => {
+    const d = await approverDialog('Lock the answer key', 'After locking, nobody can change questions, answers, marks or rubrics of this test without an approver.');
+    if (!d) return;
+    try { await tapi(`/api/teacher/tests/${test.id}/lock`, { method: 'POST', body: d }); toast('Answer key locked'); reload(); } catch (e) { toast(e.message); }
+  };
+  const unlockBtn = document.getElementById('unlockKey');
+  if (unlockBtn) unlockBtn.onclick = async () => {
+    const d = await approverDialog('Unlock the answer key', 'While unlocked, anyone signed in can change the key. This is recorded in the key history.', { needNote: true, noteLabel: 'Reason for unlocking' });
+    if (!d) return;
+    try { await tapi(`/api/teacher/tests/${test.id}/unlock`, { method: 'POST', body: d }); toast('Answer key unlocked'); reload(); } catch (e) { toast(e.message); }
+  };
+  const apBtn = document.getElementById('approveChange');
+  if (apBtn) apBtn.onclick = async () => {
+    const d = await approverDialog('Approve this change', 'The proposed change becomes the official key for all new marking.', { needNote: true, noteLabel: 'Approval note' });
+    if (!d) return;
+    try { await tapi(`/api/teacher/tests/${test.id}/approve`, { method: 'POST', body: d }); toast('Change approved and applied'); reload(); } catch (e) { toast(e.message); }
+  };
+  const rjBtn = document.getElementById('rejectChange');
+  if (rjBtn) rjBtn.onclick = async () => {
+    if (!confirm('Discard the pending change? The approved key stays as it is.')) return;
+    try { await tapi(`/api/teacher/tests/${test.id}/reject`, { method: 'POST', body: {} }); toast('Pending change discarded'); reload(); } catch (e) { toast(e.message); }
+  };
+
   document.getElementById('saveTest').onclick = async () => {
     // light validation so a broken question can't reach students
     for (const q of test.questions) {
       if (!String(q.prompt || '').trim())
         return toast(`Question ${q.number}: the prompt is empty`);
-      if (q.type === 'multiple_choice') {
+      if (q.type === 'multiple_choice' || q.type === 'multi_select') {
         q.choices = (q.choices || []).filter((c) => String(c.text || '').trim() || c.image);
         if (q.choices.length < 2)
-          return toast(`Question ${q.number}: a multiple-choice question needs at least 2 choices`);
+          return toast(`Question ${q.number}: needs at least 2 choices`);
         if (q.correctChoiceId && !q.choices.find((c) => c.id === q.correctChoiceId)) q.correctChoiceId = null;
+        if (q.type === 'multi_select') q.correctChoiceIds = (q.correctChoiceIds || []).filter((id) => q.choices.find((c) => c.id === id));
       }
+      if (q.rubricId && !test.rubrics.find((r) => r.id === q.rubricId)) q.rubricId = null;
     }
     test.title = document.getElementById('tTitle').value.trim() || test.title;
     test.titleKa = document.getElementById('tTitleKa').value.trim() || null;
     test.durationMinutes = Number(document.getElementById('tDur').value) || test.durationMinutes;
     test.instructions = document.getElementById('tInstr').value.trim() || null;
     test.aiRules = document.getElementById('tRules').value.trim() || null;
+    const tt = document.getElementById('tTotal').value.trim();
+    test.totalMarks = tt === '' ? null : Number(tt);
+    test.markSchemeSource = document.getElementById('tSource').value.trim() || null;
     const pm = document.getElementById('tPass').value.trim();
     test.passMark = pm === '' ? null : Math.max(0, Number(pm));
     test.published = document.getElementById('pub').checked;
-    await tapi('/api/teacher/tests/' + test.id, { method: 'PUT', body: test });
-    toast('Test saved');
+    if (test.totalMarks != null && test.totalMarks !== sumPts() &&
+        !confirm(`The questions add up to ${sumPts()} but the official total is ${test.totalMarks}. Save anyway?`)) return;
+    if (locked) {
+      const note = prompt('The key is locked: your change will wait for an approver. What are you changing and why?');
+      if (note === null) return;
+      test.changeNote = note;
+    }
+    try {
+      const r = await tapi('/api/teacher/tests/' + test.id, { method: 'PUT', body: test });
+      if (r.pending) { toast(`Sent for approval (${r.changes} change${r.changes === 1 ? '' : 's'})`); reload(); }
+      else toast('Test saved');
+    } catch (e) { toast(e.message); }
   };
 }
 
@@ -735,6 +966,14 @@ async function renderSettings() {
       <h2 style="font-size:17px;margin:22px 0 14px">Access</h2>
       <div class="field"><label>Teacher password</label>
         <input class="input" id="sPw" type="text" placeholder="leave empty to keep current"></div>
+      <h2 style="font-size:17px;margin:22px 0 6px">Answer-key approver</h2>
+      <p class="muted" style="font-size:13.5px;margin-bottom:12px">Locked answer keys can only be changed, unlocked or locked with this password. Give it only to the person who approves key changes.
+        ${s.approverFromEnv ? '<br><span class="chip good">Set by the server (APPROVER_PASSWORD)</span>' : s.hasApproverPassword ? '<br><span class="chip good">Set</span>' : '<br><span class="chip warn">Not set yet - nobody can approve, lock or unlock keys until it is</span>'}</p>
+      ${s.approverFromEnv ? '' : `
+      ${s.hasApproverPassword ? `<div class="field"><label>Current approver password (needed to change it)</label>
+        <input class="input" id="sApCur" type="password" autocomplete="off"></div>` : ''}
+      <div class="field"><label>${s.hasApproverPassword ? 'New approver password' : 'Approver password'}</label>
+        <input class="input" id="sAp" type="password" autocomplete="new-password" placeholder="at least 6 characters; leave empty to keep"></div>`}
       <button class="btn btn-primary" id="saveSettings">Save settings</button>
     </div>
   `, 'Settings', 'AI checker configuration and portal access.');
@@ -748,8 +987,17 @@ async function renderSettings() {
     if (key) body.anthropicApiKey = key;
     const pw = document.getElementById('sPw').value.trim();
     if (pw) body.teacherPassword = pw;
-    await tapi('/api/teacher/settings', { method: 'PUT', body });
-    toast('Settings saved');
+    const ap = document.getElementById('sAp');
+    if (ap && ap.value.trim()) {
+      body.approverPassword = ap.value.trim();
+      const cur = document.getElementById('sApCur');
+      if (cur) body.currentApproverPassword = cur.value;
+    }
+    try {
+      await tapi('/api/teacher/settings', { method: 'PUT', body });
+      toast('Settings saved');
+      if (body.approverPassword) renderSettings();
+    } catch (e) { toast(e.message); }
   };
 }
 

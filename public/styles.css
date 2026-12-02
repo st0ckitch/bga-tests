@@ -288,3 +288,20 @@ textarea.input { resize: vertical; min-height: 74px; line-height: 1.5; }
   .qnav { position: static; width: 100%; flex: none; max-height: none; }
   .qnav-grid { grid-template-columns: repeat(10, 1fr); }
 }
+
+/* answer keys, rubrics, lock */
+.key-grid { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 900px) { .key-grid { grid-template-columns: 1fr; } }
+.lock-card.locked { border-left: 4px solid var(--good); }
+.diff-tbl td { vertical-align: top; font-size: 13px; }
+.diff-tbl .diff-old, .diff-tbl .diff-new { white-space: pre-wrap; max-height: 220px; overflow: auto; border-radius: 6px; padding: 6px 8px; min-width: 160px; }
+.diff-old { background: var(--bad-bg); color: var(--bad); }
+.diff-new { background: var(--good-bg); color: var(--good); }
+.md-preview { font-size: 13.5px; overflow-x: auto; }
+.md-preview table, .rubric-box table { border-collapse: collapse; margin: 8px 0; }
+.md-preview th, .md-preview td, .rubric-box th, .rubric-box td { border: 1px solid var(--line); padding: 5px 8px; vertical-align: top; text-align: left; }
+.key-list { margin: 4px 0 0 18px; }
+.ms-box { background: var(--canvas); border-radius: var(--r-sm); padding: 10px 15px; font-size: 13.5px; margin-top: 8px; }
+.ms-box.bad { background: var(--bad-bg); color: var(--bad); }
+.rubric-box { font-size: 13px; overflow-x: auto; max-height: 420px; overflow-y: auto; background: var(--canvas); border-radius: var(--r-sm); padding: 10px 15px; margin-top: 8px; }
+.breakdown { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

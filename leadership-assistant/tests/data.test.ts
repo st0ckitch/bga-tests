@@ -47,7 +47,7 @@ describe.skipIf(!hasTestDb)("phase 2 data pipeline on a fixture school", () => {
       expect(failed).toEqual([]);
       const rows = Object.fromEntries(built.map((b) => [b.target, b.rows]));
       expect(rows).toMatchObject({
-        students: 6, staff: 3, year_groups: 2, tutor_groups: 3, subjects: 2, classes: 3, class_teachers: 3, class_students: 7,
+        students: 6, staff: 4, year_groups: 2, tutor_groups: 3, subjects: 2, classes: 3, class_teachers: 3, class_students: 7,
         lessons: 8, attendance_marks: 15, grade_sets: 2, grade_set_grades: 17, assessments: 4, results: 7, result_comments: 1,
         behaviour_events: 5, cover_lessons: 1, staff_absences: 1,
       });
@@ -282,7 +282,9 @@ describe.skipIf(!hasTestDb)("phase 2 data pipeline on a fixture school", () => {
     it("finds classes and flags which ones are in scope", async () => {
       const r = await data.findClasses(db, DAVID, "8 blue maths");
       expect(r.rows.find((x) => x.name === "8 Blue Maths")).toMatchObject({ inScope: false });
-      expect((await data.findStaff(db, DAVID, "თამარ")).rows[0]).toMatchObject({ name: "Tamar Bolkvadze" });
+      expect((await data.findStaff(db, DAVID, "თამარ")).rows.map((r) => r.name)).toEqual(["Tamar Bolkvadze"]); // the leaver Tamar Oldteacher is not listed
+      const [st] = (await db.execute(sql`select count(*) filter (where current)::int as cur, count(*)::int as all from school.staff`)) as unknown as { cur: number; all: number }[];
+      expect(st).toEqual({ cur: 3, all: 4 });
     });
   });
 });

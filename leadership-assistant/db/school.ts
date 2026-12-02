@@ -28,6 +28,13 @@ export const staff = school.table("staff", {
   id: text("id").primaryKey(),
   fullName: text("full_name").notNull(),
   email: text("email"),
+  /** Still working at the school (no end date, or ending today or later). */
+  current: boolean("current").notNull().default(true),
+  leftOn: date("left_on"),
+  jobTitle: text("job_title"),
+  /** Bromcom staff type, e.g. teaching / support. */
+  staffType: text("staff_type"),
+  isSupply: boolean("is_supply").notNull().default(false),
 });
 
 /** section: "Primary" | "Secondary" (or as named at BGA). */

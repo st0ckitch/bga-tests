@@ -53,6 +53,12 @@ export const MAPPINGS: TableMapping[] = [
       id: "staffID",
       full_name: `sql:coalesce(${t("preferredFullName")}, ${t("legalFullName")}, concat_ws(' ', d.data->>'firstName', d.data->>'lastName'))`,
       email: `sql:lower(${t("workEmail")})`,
+      // Bromcom keeps everyone who ever worked at the school; only these are current staff.
+      current: `sql:${current()}`,
+      left_on: day("endDate"),
+      job_title: "jobTitle",
+      staff_type: `sql:(select f.data->>'staffType' from bromcom_staff_flat_view f where f.data->>'employeeID' = d.data->>'staffID' and nullif(f.data->>'staffType', '') is not null limit 1)`,
+      is_supply: `sql:${truthy("d.data->>'isSupplyStaff'")}`,
     },
   },
   {
@@ -67,7 +73,7 @@ export const MAPPINGS: TableMapping[] = [
       id: "tutorGroupID",
       name: `sql:coalesce(${t("tutorGroup")}, d.data->>'tutorGroupID')`,
       year_group_id: "yearGroupID",
-      tutor_staff_id: `sql:(select st.id from bromcom_staff st join bromcom_student_flat_view f on f.id = d.data->>'studentID' where st.data->>'staffCode' = f.data->>'mainTutorStaffCode' limit 1)`,
+      tutor_staff_id: `sql:(select st.id from bromcom_staff st join bromcom_student_flat_view f on f.data->>'studentID' = d.data->>'studentID' where st.data->>'staffCode' = f.data->>'mainTutorStaffCode' limit 1)`,
     },
     where: `${t("tutorGroupID")} is not null`,
   },
@@ -271,7 +277,7 @@ export const MAPPINGS: TableMapping[] = [
     join: `left join bromcom_behaviour_events e on e.id = d.data->>'eventID'
       left join bromcom_behaviour_event_types ty on ty.id = e.data->>'eventTypeID'`,
     columns: {
-      id: "eventRecordID",
+      id: `sql:concat(d.data->>'eventRecordID', '-', d.data->>'studentID')`,
       student_id: "studentID",
       event_date: day("eventDate"),
       type_name: `sql:coalesce(nullif(e.data->>'eventName', ''), nullif(ty.data->>'eventTypeName', ''), 'Event')`,

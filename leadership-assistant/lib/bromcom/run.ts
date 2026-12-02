@@ -5,6 +5,7 @@ import { loadBromcomConfig } from "./config";
 import { findEntity, type SyncGroup } from "./entities";
 import { claimDueJobs, claimJobNow, runClaimedJob, summarize, type ClaimedJob } from "./jobs";
 import { JOBS } from "./schedule";
+import { ensureSchool } from "./school";
 import { syncEntity, syncGroup, type SyncDeps, type SyncMode, type SyncResult } from "./sync";
 import { transform, type TransformResult } from "./transform";
 
@@ -20,6 +21,7 @@ export async function runSync(opts: { group?: SyncGroup; entity?: string; mode?:
   usersDeactivated: number;
 }> {
   const deps = productionDeps();
+  await ensureSchool(deps.db, deps.clientFactory(() => {}).schoolId);
   const mode = opts.mode ?? "full";
   let results: SyncResult[];
   if (opts.entity) {

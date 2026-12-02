@@ -8,6 +8,7 @@ import type { Db } from "@/db";
 import { syncJobs, syncRuns } from "@/db/schema";
 import { refreshUserAccess } from "@/lib/auth/users";
 import { dueJobs, JOBS, type JobDef } from "./schedule";
+import { ensureSchool } from "./school";
 import { syncEntities, type SyncDeps, type SyncResult } from "./sync";
 import { transform, type TransformResult } from "./transform";
 
@@ -60,6 +61,8 @@ export async function runClaimedJob(deps: SyncDeps, claimed: ClaimedJob, now = n
   const { db } = deps;
   const { job } = claimed;
   try {
+    // Never mix two schools' data (sandbox -> BGA is an env change).
+    await ensureSchool(db, deps.clientFactory(() => {}).schoolId);
     const since = job.windowDays ? new Date(now.getTime() - job.windowDays * 86400_000) : undefined;
     // Sync group by group and rebuild the data model after each group, so people and classes are
     // usable within minutes even while the large timetable and attendance tables are still loading.

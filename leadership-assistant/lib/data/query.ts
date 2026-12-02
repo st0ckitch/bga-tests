@@ -9,8 +9,8 @@ import { checkSelect } from "@/lib/ai/sqlguard";
 import { BadInputError, result, type DataResult, type Scope } from "./types";
 
 export const QUERY_VIEWS = [
-  "students(id, full_name, first_name, last_name, year_group_id, tutor_group_id, on_roll, joined_on, left_on)",
-  "staff(id, full_name)",
+  "students(id, full_name, first_name, last_name, year_group_id, tutor_group_id, on_roll, joined_on, left_on) -- count on_roll = true unless asked about leavers",
+  "staff(id, full_name, current, left_on, job_title, staff_type, is_supply) -- Bromcom keeps leavers: count current = true unless asked otherwise",
   "year_groups(id, name, section, sort_order)",
   "tutor_groups(id, name, year_group_id, tutor_staff_id)",
   "departments(id, name)",

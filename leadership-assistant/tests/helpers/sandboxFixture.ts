@@ -44,9 +44,11 @@ export const SANDBOX: Record<string, Record<string, unknown>[]> = {
   Students: students,
   StudentFlatView: [{ studentID: 101, preferredFullName: "Nino Beridze", mainTutorStaffCode: "TB", medicalConditionsList: "Asthma", contact1Telephone: "+995 555 000" }],
   Staff: [
-    { staffID: 501, staffCode: "TB", preferredFullName: "Tamar Bolkvadze", workEmail: "t.bolkvadze@bga.ge", bankAccountNumber: "GE00TB" },
-    { staffID: 502, staffCode: "DA", preferredFullName: "David Abashidze", workEmail: "d.abashidze@bga.ge" },
-    { staffID: 503, staffCode: "EG", preferredFullName: "Eka Gelashvili", workEmail: "e.gelashvili@bga.ge" },
+    { staffID: 501, staffCode: "TB", preferredFullName: "Tamar Bolkvadze", workEmail: "t.bolkvadze@bga.ge", jobTitle: "Teacher of Mathematics", isSupplyStaff: false, startDate: D("2020-09-01"), endDate: null, bankAccountNumber: "GE00TB" },
+    { staffID: 502, staffCode: "DA", preferredFullName: "David Abashidze", workEmail: "d.abashidze@bga.ge", jobTitle: "Teacher of English", isSupplyStaff: false, startDate: D("2021-09-01"), endDate: null },
+    { staffID: 503, staffCode: "EG", preferredFullName: "Eka Gelashvili", workEmail: "e.gelashvili@bga.ge", jobTitle: "Teacher of Mathematics", isSupplyStaff: false, startDate: D("2019-09-01"), endDate: null },
+    // Left the school: kept by Bromcom, not a current staff member.
+    { staffID: 509, staffCode: "OT", preferredFullName: "Tamar Oldteacher", workEmail: "old@bga.ge", jobTitle: "Teacher", isSupplyStaff: false, startDate: D("2015-09-01"), endDate: D("2024-07-01") },
   ],
   YearGroups: [
     { yearGroupID: 8, yearGroupName: "Year 8", startDate: D("2026-09-01") },

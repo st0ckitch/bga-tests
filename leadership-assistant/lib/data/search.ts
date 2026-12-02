@@ -53,7 +53,7 @@ export async function findStaff(db: Db, _scope: Scope, q: string, limit = 5): Pr
   const variants = prepare(q);
   const rows = await query<Match>(
     db,
-    sql`select * from (select st.id, st.full_name as name, st.email as detail, ${score(sql`st.full_name`, variants)}::float8 as score from school.staff st) x
+    sql`select * from (select st.id, st.full_name as name, concat_ws(' / ', st.job_title, st.email) as detail, ${score(sql`st.full_name`, variants)}::float8 as score from school.staff st where st.current) x
         where score >= ${MIN_SCORE} order by score desc, name limit ${limit}`,
   );
   return result(rows, { source: ["school.staff"], filters: { query: q, searchedAs: variants.join(" | ") }, note: ambiguous(rows) });

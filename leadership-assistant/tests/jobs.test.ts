@@ -100,3 +100,24 @@ describe.skipIf(!hasTestDb)("data model per group", () => {
     await db.$client.end();
   });
 });
+
+describe.skipIf(!hasTestDb)("switching school", () => {
+  it("clears the previous school's data before the first sync of a new school", async () => {
+    const { fixtureDb } = await import("./helpers/fixtureDb");
+    const { ensureSchool, storedSchoolId } = await import("@/lib/bromcom/school");
+    const { appUsers } = await import("@/db/schema");
+    const db = await fixtureDb(); // synced as school 20001
+    await db.insert(appUsers).values({ email: "t@bga.ge", bromcomStaffId: "501" });
+    expect(await storedSchoolId(db)).toBe("20001");
+    expect(await ensureSchool(db, "20001")).toEqual({ wiped: false, previous: "20001" });
+
+    expect(await ensureSchool(db, "17579")).toEqual({ wiped: true, previous: "20001" });
+    const counts = (await db.execute(
+      `select (select count(*) from school.students)::int s, (select count(*) from bromcom_students)::int r, (select count(*) from sync_runs)::int runs` as never,
+    )) as unknown as { s: number; r: number; runs: number }[];
+    expect(counts[0]).toEqual({ s: 0, r: 0, runs: 0 });
+    const [u] = await db.select().from(appUsers);
+    expect(u.bromcomStaffId).toBeNull();
+    await db.$client.end();
+  });
+});

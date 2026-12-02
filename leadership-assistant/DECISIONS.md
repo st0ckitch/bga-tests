@@ -279,3 +279,22 @@ missing rows only inside its window, so older history is kept. Entities with kno
 page by page instead of held in memory. Default page size on Railway is 10,000
 (`BROMCOM_PAGE_SIZE`). When the nightly full sync is due it runs alone, since it covers what the
 interval jobs read; a failed or interrupted job is retried on the next tick.
+
+**D48. Findings from the full sandbox sync.** Five documented ID columns are not unique in real
+data: `StudentFlatView.studentID`, `StaffFlatView.employeeID`, `Classes.classID`,
+`Departments.departmentID` (one row per subject) and `BehaviourEventRecords.eventRecordID` (one row
+per student involved). The first four are keyed by row hash; behaviour records by
+`eventRecordID` + `studentID`. The sandbox has no marksheets or results, so marks questions cannot be
+checked on it.
+
+**D49. Current staff.** Bromcom keeps everyone who ever worked at the school (the sandbox has 1,058
+staff records). `school.staff` now has `current` (no end date, or ending today or later), `left_on`,
+`job_title`, `staff_type` (from StaffFlatView) and `is_supply`. Staff search lists current staff
+only, and the assistant counts current staff and on-roll students unless asked about leavers.
+
+**D50. Switching from the sandbox to BGA (user decision, 2 Dec 2026, phase 5 step).** Changing
+`BROMCOM_SCHOOL_ID` is still an env change only. Before the first sync of a different school, the
+app clears every table derived from Bromcom, the sync history and staff links (`lib/bromcom/
+school.ts`), so two schools' data never mix and the delete guard cannot keep the old school's rows.
+Chats and the audit log are kept. With BGA's school ID the preview mode switches off by design
+(D22): Google sign-in must be configured before anyone can use the app.

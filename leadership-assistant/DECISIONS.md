@@ -330,3 +330,23 @@ unregistered school give 401), then fails to reach that school's data, which liv
 international instance. No setting on our side changes this. The ticket asks Bromcom to enable the
 Partner API for school 17579 on the `mis-gt` instance, or to name the API host that serves it. Until
 then the app stays on the sandbox and the hourly probe keeps watching.
+
+**D51b. Checked against the Partner Portal "Getting Started" guide (2 Dec 2026).** The client does
+what the guide says: v2 with `ApplicationId` / `ApplicationSecret` headers, paging as
+`{page:N} {pagesize:Y}` from page 0 with a short page as the last one, entity filters in Bromcom's
+SQL-like syntax. None of the entities the sync reads is among the four BGA left without Get
+(DinnerTransaction, PersonEmail, StudentGroup, SingleSignOnAccount). The sandbox grants full access
+whatever the app's scopes, so a missing scope shows only on the real school, where the sync log
+records it per entity. The guide's rule that every app version has its own secret, which a school
+must approve, is met: `ApplicationRegisteredSchools` lists the schools "this applicationId & secret
+has permission to access", and it listed 17579 with the secret in use. Changing the app's scopes
+creates a new version with a new secret that BGA must approve again, so the scopes stay as they are
+until access works. The guide knows two platforms only, "English & Welsh schools"
+(`cloudmis.bromcom.com`) and "EANI schools" (`eani.sms.bromcomcloud.com`), in the approval steps
+and in the photo URLs alike; BGA's `mis-gt` instance is on neither list, which supports D51a and
+shows the API already serves more than one platform. The guide's GDPR note matters once access
+works: if BGA's lawful basis for data processing is "Consent", people without "Data processing
+consent granted" are invisible to the API, so the school should check Config > Administration >
+Administrative Defaults before the first real sync. The guide's advice to call
+`ApplicationRegisteredSchools` daily is not taken up: it is a POST endpoint and the client stays
+GET-only.

@@ -5,7 +5,7 @@
  */
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import type { Db } from "@/db";
-import { syncJobs } from "@/db/schema";
+import { syncJobs, syncRuns } from "@/db/schema";
 import { refreshUserAccess } from "@/lib/auth/users";
 import { dueJobs, JOBS, type JobDef } from "./schedule";
 import { syncEntities, type SyncDeps, type SyncResult } from "./sync";
@@ -77,6 +77,20 @@ export async function runClaimedJob(deps: SyncDeps, claimed: ClaimedJob, now = n
     await db.update(syncJobs).set({ status: "failed", finishedAt: new Date(), detail: { error: (e as Error).message } }).where(eq(syncJobs.id, claimed.id));
     return { job: job.name, status: "failed", results: [], transform: [], usersDeactivated: 0 };
   }
+}
+
+/** At startup: jobs and entity runs left "running" by a previous process are marked interrupted. */
+export async function releaseInterruptedJobs(db: Db): Promise<number> {
+  const jobs = await db
+    .update(syncJobs)
+    .set({ status: "failed", finishedAt: new Date(), detail: { error: "interrupted by a restart or deploy" } })
+    .where(eq(syncJobs.status, "running"))
+    .returning({ id: syncJobs.id });
+  await db
+    .update(syncRuns)
+    .set({ status: "failed", finishedAt: new Date(), error: "interrupted by a restart or deploy" })
+    .where(eq(syncRuns.status, "running"));
+  return jobs.length;
 }
 
 /** Claim one job right now (admin "Run full sync now"), unless another job is running. */

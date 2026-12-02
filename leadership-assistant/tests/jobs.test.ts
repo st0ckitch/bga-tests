@@ -62,3 +62,15 @@ describe.skipIf(!hasTestDb)("scheduled jobs", () => {
     expect(a.claimed.length + b.claimed.length).toBe(1);
   });
 });
+
+describe.skipIf(!hasTestDb)("restart", () => {
+  it("a restart releases jobs left running by the old process", async () => {
+    const { freshTestDb } = await import("./helpers/db");
+    const { releaseInterruptedJobs } = await import("@/lib/bromcom/jobs");
+    const db = await freshTestDb();
+    await db.insert(syncJobs).values({ job: "nightly-full", status: "running", startedAt: new Date() });
+    expect(await releaseInterruptedJobs(db)).toBe(1);
+    expect((await claimDueJobs(db, new Date("2026-12-02T10:00:00Z"), [JOB])).claimed).toHaveLength(1);
+    await db.$client.end();
+  });
+});

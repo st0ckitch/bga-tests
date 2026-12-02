@@ -14,6 +14,8 @@ export async function freshTestDb(): Promise<Db> {
   await db.execute(sql`drop schema if exists public cascade`);
   await db.execute(sql`drop schema if exists drizzle cascade`);
   await db.execute(sql`drop schema if exists school cascade`);
+  await db.execute(sql`drop schema if exists scoped cascade`);
+  await db.execute(sql`drop schema if exists scope_ctl cascade`);
   await db.execute(sql`create schema public`);
   await migrate(db, { migrationsFolder: "db/migrations" });
   return db;

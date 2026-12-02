@@ -4,12 +4,14 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   serial,
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 /* ------------------------------------------------------------------------------------------------
@@ -182,4 +184,65 @@ export const userRoles = pgTable(
     source: text("source").notNull(),
   },
   (t) => [uniqueIndex("user_roles_user_role_idx").on(t.userId, t.role)],
+);
+
+/* ------------------------------------------------------------------------------------------------
+ * Chat and audit (phase 3)
+ * ---------------------------------------------------------------------------------------------- */
+/** A conversation. Private to its user (owner_email); admins see questions only through the audit log. */
+export const chats = pgTable(
+  "chats",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerEmail: text("owner_email").notNull(),
+    title: text("title").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("chats_owner_updated_idx").on(t.ownerEmail, t.updatedAt)],
+);
+
+/**
+ * One question and its answer. `display` holds what the UI renders besides text (tables, charts,
+ * the "How I got this" line); `dataNote` is the compact record of tools used, replayed as text in
+ * later turns so follow-up questions keep their context.
+ */
+export const chatTurns = pgTable(
+  "chat_turns",
+  {
+    id: serial("id").primaryKey(),
+    chatId: uuid("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    answer: text("answer").notNull().default(""),
+    display: jsonb("display").$type<unknown[]>().notNull().default([]),
+    dataNote: text("data_note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("chat_turns_chat_idx").on(t.chatId, t.id)],
+);
+
+/** Audit log (spec section 8): user, time, question, tools with parameters, row counts, cost. Kept 12 months. */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    userEmail: text("user_email").notNull(),
+    viewAs: text("view_as"),
+    chatId: uuid("chat_id"),
+    question: text("question").notNull(),
+    tools: jsonb("tools").$type<{ name: string; input: unknown; rows?: number; error?: string }[]>().notNull().default([]),
+    model: text("model"),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    costUsd: numeric("cost_usd", { precision: 10, scale: 5, mode: "number" }).notNull().default(0),
+    durationMs: integer("duration_ms"),
+    outcome: text("outcome").notNull(), // answered | refused | limited | error
+    error: text("error"),
+  },
+  (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_user_at_idx").on(t.userEmail, t.at)],
 );

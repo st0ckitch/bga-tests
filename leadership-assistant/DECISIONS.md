@@ -363,3 +363,14 @@ not yet: where grades live is an open question for the school before the assessm
 checked on real data. Year group names follow "Grade N" rather than "Year N", so the Primary /
 Secondary section rule in the mapping needs BGA's own definition. Next: configure Google sign-in,
 set `BROMCOM_SCHOOL_ID=17579` (which wipes the sandbox data, D50) and run the first full sync.
+
+**D52. Named sign-in exception for the pilot (user decision, 3 Dec 2026).** BGA's Google Workspace
+is administered centrally and getting accounts or an internal OAuth app takes time, so the pilot
+runs on an OAuth client created under a personal Google account, with the consent screen in testing
+mode (only its listed test users can sign in at all). The app keeps the @bga.ge rule and adds
+`ALLOWED_EMAILS`: exact Google addresses that may sign in besides the domain. For those addresses
+Google's verified-email claim is enough, since consumer accounts carry no `hd` claim; everything
+else is unchanged: roles still come from the staff link and `ADMIN_EMAILS`, scope is enforced
+server-side, and the audit log records the address. When `ALLOWED_EMAILS` is set, the `hd` hint is
+left out of the Google sign-in URL so the account chooser shows those accounts. The list is meant
+to be emptied once every pilot user has a bga.ge account.

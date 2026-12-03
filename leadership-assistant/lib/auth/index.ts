@@ -6,7 +6,7 @@ import Google from "next-auth/providers/google";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import type { Role } from "@/db/schema";
-import { isAllowedGoogleProfile } from "./domain";
+import { ALLOWED_DOMAIN, extraAllowedEmails, isAllowedGoogleProfile } from "./domain";
 import { isPreviewMode, PREVIEW_USER } from "./preview";
 import { loadSessionUser, upsertUserOnLogin, type SessionUser } from "./users";
 
@@ -31,8 +31,9 @@ interface AppToken {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
     Google({
-      // hd is a hint for the account chooser only; the real check is in the signIn callback.
-      authorization: { params: { hd: "bga.ge", prompt: "select_account" } },
+      // hd narrows Google's account chooser to bga.ge; left out when ALLOWED_EMAILS names outside
+      // accounts (D52). The real check is in the signIn callback either way.
+      authorization: { params: { ...(extraAllowedEmails().size ? {} : { hd: ALLOWED_DOMAIN }), prompt: "select_account" } },
     }),
   ],
   session: { strategy: "jwt", maxAge: SESSION_MAX_AGE_S },

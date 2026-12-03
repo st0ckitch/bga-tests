@@ -49,7 +49,8 @@ tests/          unit + Postgres integration tests (golden questions come in phas
    accounts can use it at all. Authorised redirect URI: `http://localhost:3000/api/auth/callback/google`
    (and `https://<your-domain>/api/auth/callback/google` for production). Put the ID and secret in
    `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`, and generate `AUTH_SECRET` with `openssl rand -base64 32`.
-   Add your own email to `ADMIN_EMAILS` to get the admin role.
+   Add your own email to `ADMIN_EMAILS` to get the admin role. A pilot user without a bga.ge account
+   is let in by naming their exact Google address in `ALLOWED_EMAILS` (DECISIONS D52).
 5. Bromcom: copy the v2 path and the two header names from the Partner Portal **API Documentation**
    page into `BROMCOM_API_PATH`, `BROMCOM_APP_ID_HEADER`, `BROMCOM_APP_SECRET_HEADER`, and the app's
    ID and secret into `BROMCOM_APP_ID` / `BROMCOM_APP_SECRET`. Keep `BROMCOM_SCHOOL_ID=20001` (sandbox).

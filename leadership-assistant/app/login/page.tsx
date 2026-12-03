@@ -35,7 +35,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         }}
       >
         <button className="w-full rounded-lg bg-[var(--bga-navy)] px-4 py-3 font-medium text-white hover:opacity-90">
-          Sign in with Google (@bga.ge)
+          Sign in with Google
         </button>
       </form>
 

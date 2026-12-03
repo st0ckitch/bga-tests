@@ -350,3 +350,16 @@ consent granted" are invisible to the API, so the school should check Config > A
 Administrative Defaults before the first real sync. The guide's advice to call
 `ApplicationRegisteredSchools` daily is not taken up: it is a POST endpoint and the client stays
 GET-only.
+
+**D51c. Resolved by Bromcom (3 Dec 2026).** Bromcom partner support replied on 3 Dec 2026 (08:41)
+that access "should be set up for you now". The hourly probe shows school 17579 answering 200 from
+04:04 UTC that day, and a one-off probe across the 21 endpoints the sync uses returned 200 for all
+of them. First figures: 19 year groups (F1, F2, Grade 0 to Grade 12, plus Grade 11 GEO / DP and
+Grade 12 GEO / DP), 40 department rows, 37 subjects, 476 classes, 638 students, 151 staff of whom
+150 are current. Calendars, PeriodStructures, Marks (67), TimeTable, Attendances, StaffCovers,
+StaffAbsences and BehaviourEventRecords all return rows. StudentDetentions, AssessmentMarksheets
+and AssessmentResults return no rows at all, so BGA does not keep grades in Bromcom marksheets, or
+not yet: where grades live is an open question for the school before the assessment tools can be
+checked on real data. Year group names follow "Grade N" rather than "Year N", so the Primary /
+Secondary section rule in the mapping needs BGA's own definition. Next: configure Google sign-in,
+set `BROMCOM_SCHOOL_ID=17579` (which wipes the sandbox data, D50) and run the first full sync.

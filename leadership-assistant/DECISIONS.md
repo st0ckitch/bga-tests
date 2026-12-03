@@ -299,7 +299,7 @@ school.ts`), so two schools' data never mix and the delete guard cannot keep the
 Chats and the audit log are kept. With BGA's school ID the preview mode switches off by design
 (D22): Google sign-in must be configured before anyone can use the app.
 
-**D51. BGA's school returns HTTP 500 from Bromcom (open, 2 Dec 2026).** BGA installed the app
+**D51. BGA's school returns HTTP 500 from Bromcom (2 Dec 2026; resolved 3 Dec, see D51c).** BGA installed the app
 (Config > Setup > Partner Applications shows it as Installed) and Bromcom's
 `/v2/ApplicationRegisteredSchools` lists school 17579 next to the sandbox for app version 1. Yet
 every GET for `schoolId=17579` returns HTTP 500 "An Error Occurred." in about 40 ms: every endpoint
@@ -366,11 +366,33 @@ set `BROMCOM_SCHOOL_ID=17579` (which wipes the sandbox data, D50) and run the fi
 
 **D52. Named sign-in exception for the pilot (user decision, 3 Dec 2026).** BGA's Google Workspace
 is administered centrally and getting accounts or an internal OAuth app takes time, so the pilot
-runs on an OAuth client created under a personal Google account, with the consent screen in testing
-mode (only its listed test users can sign in at all). The app keeps the @bga.ge rule and adds
+runs on an OAuth client created under a personal Google account. Google's own test-user list, where
+that project's consent screen is still in testing, is a second gate; the app's list is the one that
+counts, and it is checked on every sign-in. The app keeps the @bga.ge rule and adds
 `ALLOWED_EMAILS`: exact Google addresses that may sign in besides the domain. For those addresses
 Google's verified-email claim is enough, since consumer accounts carry no `hd` claim; everything
 else is unchanged: roles still come from the staff link and `ADMIN_EMAILS`, scope is enforced
 server-side, and the audit log records the address. When `ALLOWED_EMAILS` is set, the `hd` hint is
 left out of the Google sign-in URL so the account chooser shows those accounts. The list is meant
 to be emptied once every pilot user has a bga.ge account.
+
+**D53. Switched to BGA's school; first full sync (3 Dec 2026).** At 09:05 UTC the `assistant`
+service got `BROMCOM_SCHOOL_ID=17579`, `AUTH_DISABLED=false`, `AUTH_URL`, `AUTH_TRUST_HOST=true`, the
+Google client of D52 and `ALLOWED_EMAILS` / `ADMIN_EMAILS` naming the pilot lead's address. The first
+tick after that deploy started nothing: the tick judged what was due from the previous school's job
+history (the sandbox's nightly sync had already run that day), and the wipe of D50 ran only inside a
+job. Fixed the same morning: the school check now runs before the due check as well (`claimTick` in
+`lib/bromcom/jobs.ts`), so a switch clears the history and the full sync is due at that very tick; a
+test covers it. The next tick, at 09:14 UTC, cleared the sandbox data and the full sync finished in
+64 seconds with every entity successful and no scope errors: 638 students, 151 staff, 19 year groups,
+33 tutor groups, 22 departments, 37 subjects, 404 classes from 476 raw class rows, 21,135 lessons,
+15,667 attendance marks from 23,968 attendance rows, 10 grade sets with 56 grades, 895 assessment
+comments but no marksheets, templates or results, 10 behaviour event records, no detentions, one
+staff absence and one cover. People and timetable data are complete; cover, behaviour and assessment
+data are thin, which says how BGA uses Bromcom rather than anything about the sync. The hourly probe
+service `bromcom-diag` was removed, its job done. Open with the school: where grades are recorded
+(no marksheets or results through the API, although 895 assessment comments exist), which year
+groups count as Primary and Secondary (names are "Grade N", "F1", "F2", "Grade 0"), whether BGA
+records cover and behaviour in Bromcom at all, the lawful-basis setting of D51b, the heads of
+department, and the privacy contact. The secrets pasted into chat during setup (Bromcom app secret,
+Anthropic key, Google client secret) are to be rotated now that the setup works.

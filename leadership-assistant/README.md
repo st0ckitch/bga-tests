@@ -161,17 +161,21 @@ The app and its database run in the Railway project `bga-assistant` (EU region):
   (`npm run db:migrate` as the pre-deploy command).
 - `DATABASE_URL` is a reference to the Postgres service (`${{Postgres.DATABASE_URL}}`), so it uses the
   private network. `AUTH_SECRET` and `CRON_SECRET` are set in Railway.
-- Bromcom settings are in the `assistant` service variables (sandbox school 20001).
+- Bromcom settings are in the `assistant` service variables. Since 3 Dec 2026 the app reads BGA's
+  school (`BROMCOM_SCHOOL_ID=17579`); the sandbox school 20001 was used until then.
 - Service `sync-cron` (curl image, schedule `*/30 * * * *`) calls the app's `/api/cron/tick`
   over the private network with `CRON_SECRET`.
-- Still to add: `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `ADMIN_EMAILS` (then remove `AUTH_DISABLED`),
-  and `UDF_ALLOWED_FIELDS` if any custom fields are needed.
+- Google sign-in is on (`AUTH_DISABLED=false`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `AUTH_URL`,
+  `AUTH_TRUST_HOST=true`). For the pilot the OAuth client lives under a personal Google account and
+  `ALLOWED_EMAILS` / `ADMIN_EMAILS` name the pilot lead's address (DECISIONS D52); both are to be
+  replaced by bga.ge accounts and an Internal consent screen.
+- Still to add: `UDF_ALLOWED_FIELDS` if any custom fields are needed.
 - Google OAuth redirect URI for the Railway domain:
   `https://<railway-domain>/api/auth/callback/google`.
 
-Switching from the sandbox to BGA (phase 5) is `BROMCOM_SCHOOL_ID=17579` with Google sign-in configured
-(preview mode switches off for BGA's school). The app clears all Bromcom-derived data before the first
-sync of a different school (DECISIONS D50). As of 2 Dec 2026 Bromcom's API answers HTTP 500 for school
-17579 while the sandbox works; the cause is on Bromcom's side (BGA runs on the international `mis-gt`
-instance, DECISIONS D51) and is raised with Bromcom partner support. The Railway cron service
-`bromcom-diag` probes both schools hourly: switch only once it logs 200 for 17579.
+Switching schools is an env change: `BROMCOM_SCHOOL_ID` plus Google sign-in (preview mode works only
+for the sandbox school). At the next cron tick the app clears all Bromcom-derived data of the previous
+school and runs the full sync at once (DECISIONS D50, D53); chats and the audit log are kept. The
+switch to BGA's school 17579 was made on 3 Dec 2026 after Bromcom enabled the Partner API for it
+(DECISIONS D51 to D51c). To go back to the sandbox for a demo, set `BROMCOM_SCHOOL_ID=20001` again;
+the same wipe applies.

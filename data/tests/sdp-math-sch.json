@@ -258,20 +258,6 @@
       "paperOnly": false
     },
     {
-      "id": "q18",
-      "sectionId": "s1",
-      "number": "13",
-      "type": "open_response",
-      "prompt": "The graph of y = 2x + 1 is drawn on the grid.\n\nBy shading the **unwanted** regions of the grid, find and label the region R which satisfies these inequalities.\n\ny ≥ 2x + 1        y ≥ 1        4x + 3y < 12\n\n[This is a drawing task. If you cannot shade the grid, describe in words where region R lies — give its boundary lines and the coordinates of its corner points.]",
-      "image": "/assets/sdp-math-sch/figures/p06-fig1.png",
-      "choices": [],
-      "correctChoiceId": null,
-      "answerKey": null,
-      "points": 4,
-      "criteria": "1 mark per boundary handled correctly: region satisfies y ≥ 2x + 1 (on or above/left of the drawn line), y ≥ 1 (on or above the horizontal line y = 1), and 4x + 3y < 12 (below the line through (3, 0) and (0, 4)). 1 mark: region R correctly identified/labelled — the triangular region with vertices (0, 1), (2.25, 1) and (0.9, 2.8). A clear verbal description naming the three boundaries and the triangular region earns full credit.",
-      "paperOnly": true
-    },
-    {
       "id": "q19",
       "sectionId": "s1",
       "number": "14(a)",
@@ -454,5 +440,16 @@
     "Q16 exact answer is 220.5π cm³; key set to '693' (also accept 692.7 or 220.5π). Q11 key '1.573' kg to the nearest gram. Q19 key '116.9' and Q21(b) '42.9' assume answers to 1 d.p.",
     "Q14 box-plot values read from the grid: whiskers 1.4/3.3, quartiles 1.85/2.4 — hence keys 3.3 and 0.55; worth a quick visual confirm against the plot."
   ],
-  "verified": true
+  "verified": true,
+  "keyHistory": [
+    {
+      "at": "2026-12-03T00:00:00.000Z",
+      "action": "remove-questions",
+      "by": "Mathematics department",
+      "note": "Removed at the request of the mathematics teacher (email of 2 Dec 2026): the question contains an error.",
+      "changes": [
+        "Question 13 removed (4 marks)"
+      ]
+    }
+  ]
 }

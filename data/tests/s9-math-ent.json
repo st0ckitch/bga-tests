@@ -181,34 +181,6 @@
       "paperOnly": false
     },
     {
-      "id": "q11",
-      "sectionId": "s1",
-      "number": "11a",
-      "type": "open_response",
-      "prompt": "The data shows the marks scored by students in a test.\n\n45, 46, 47, 49, 50, 50, 52, 53, 54, 55, 56, 57, 57, 58, 59, 59, 61, 62, 64, 65, 66, 72, 73, 74\n\nJamila records the test marks in this table.\n\n| Test mark | Frequency |\n|---|---|\n| 20 – 39 | 0 |\n| 40 – 59 | 16 |\n| 60 – 79 | 8 |\n| 80 – 99 | 0 |\n\nExplain why the class intervals chosen by Jamila are **not** the most appropriate.",
-      "image": null,
-      "choices": [],
-      "correctChoiceId": null,
-      "answerKey": null,
-      "points": 1,
-      "criteria": "1 mark: explains that the intervals are too wide for this data (all marks lie between 45 and 74, so almost all the data falls into just two classes, and two classes are empty) — the table hides the shape of the distribution / loses detail. Any equivalent explanation earns the mark.",
-      "paperOnly": false
-    },
-    {
-      "id": "q12",
-      "sectionId": "s1",
-      "number": "11b",
-      "type": "open_response",
-      "prompt": "The data shows the marks scored by students in a test.\n\n45, 46, 47, 49, 50, 50, 52, 53, 54, 55, 56, 57, 57, 58, 59, 59, 61, 62, 64, 65, 66, 72, 73, 74\n\nComplete a frequency table to record the data using more appropriate class intervals.\nYou should choose class intervals with equal widths.\nYou may not need all the rows in the table (the table has room for up to 6 rows).\n\nType your table as rows of \"interval : frequency\".",
-      "image": null,
-      "choices": [],
-      "correctChoiceId": null,
-      "answerKey": null,
-      "points": 2,
-      "criteria": "1 mark: equal-width class intervals of a sensible width that cover all the data from 45 to 74 with no gaps or overlaps (e.g. width 10: 40–49, 50–59, 60–69, 70–79).\n1 mark: all frequencies correct for the chosen intervals and totalling 24 (for 40–49, 50–59, 60–69, 70–79 the frequencies are 4, 12, 5, 3).",
-      "paperOnly": false
-    },
-    {
       "id": "q13",
       "sectionId": "s1",
       "number": "12",
@@ -517,5 +489,17 @@
     "Q15 (octagon construction), Q16a (frequency polygon), Q22 (draw triangle L) are drawing/construction tasks marked paperOnly with bracketed describe-in-words fallbacks.",
     "Q21 answer key y = 40 derived from the diagram (x = 110 via corresponding angles, interior angles of triangle ACD 70deg and 70deg); confident but worth teacher confirmation since it relies on reading the figure."
   ],
-  "verified": true
+  "verified": true,
+  "keyHistory": [
+    {
+      "at": "2026-12-03T00:00:00.000Z",
+      "action": "remove-questions",
+      "by": "Mathematics department",
+      "note": "Removed at the request of the mathematics teacher (email of 2 Dec 2026): the question contains an error.",
+      "changes": [
+        "Question 11a removed (1 marks)",
+        "Question 11b removed (2 marks)"
+      ]
+    }
+  ]
 }

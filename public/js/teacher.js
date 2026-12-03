@@ -426,7 +426,7 @@ function lockPanel(test) {
   const lock = test.keyLock || {};
   const p = test.pendingChange;
   const hist = (test.keyHistory || []).slice().reverse();
-  const actionLabel = { lock: 'Locked', unlock: 'Unlocked', approve: 'Approved change', reject: 'Rejected change' };
+  const actionLabel = { lock: 'Locked', unlock: 'Unlocked', approve: 'Approved change', reject: 'Rejected change', 'remove-questions': 'Questions removed' };
   const historyHtml = hist.length ? `
     <details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Key history (${hist.length})</summary>
       <ul style="margin:8px 0 0 18px;font-size:13px;display:grid;gap:4px">${hist.map((h) => `<li><b>${esc(actionLabel[h.action] || h.action)}</b> · ${fmtDate(h.at)} · ${esc(h.by || '')}${h.proposedBy ? ' (proposed by ' + esc(h.proposedBy) + ')' : ''}${h.note ? ' - ' + esc(h.note) : ''}${h.changes && h.changes.length ? `<div class="muted">${h.changes.map(esc).join('; ')}</div>` : ''}</li>`).join('')}</ul>

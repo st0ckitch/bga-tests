@@ -160,20 +160,6 @@
       "paperOnly": false
     },
     {
-      "id": "q11",
-      "sectionId": "s1",
-      "number": "11",
-      "type": "short_answer",
-      "prompt": "The children in a class measure the lengths, in cm, of their feet.\nThe table gives information about their results.\n\n| Length, l (cm) | Frequency, f | Midpoint | Midpoint × f |\n| --- | --- | --- | --- |\n| 10 ≤ l < 14 | 3 | 12 | 36 |\n| 14 ≤ l < 18 | 21 | 16 | 336 |\n| 18 ≤ l < 22 | 6 | 20 | 120 |\n\nCalculate an estimate of the mean length of these feet (in cm).",
-      "image": null,
-      "choices": [],
-      "correctChoiceId": null,
-      "answerKey": "16.4",
-      "points": 2,
-      "criteria": null,
-      "paperOnly": false
-    },
-    {
       "id": "q12",
       "sectionId": "s1",
       "number": "12",
@@ -409,5 +395,16 @@
     "Q23(a) 'complete the stem-and-leaf diagram' adapted to typing the missing time (43 seconds); the attached stem-and-leaf figure (figures/p13-fig1.png) does not show the key, so the key is stated in the prompt.",
     "Q24 answer key 41.7 cm assumes pi (perimeter = 13 + 13 + 5π); accept 41.7 or equivalent unrounded values around 41.71."
   ],
-  "verified": true
+  "verified": true,
+  "keyHistory": [
+    {
+      "at": "2026-12-03T00:00:00.000Z",
+      "action": "remove-questions",
+      "by": "Mathematics department",
+      "note": "Removed at the request of the mathematics teacher (email of 2 Dec 2026): the question contains an error.",
+      "changes": [
+        "Question 11 removed (2 marks)"
+      ]
+    }
+  ]
 }

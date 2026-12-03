@@ -1,0 +1,42 @@
+[
+  {
+    "id": "2026-12-03-sdp-math-sch-q13",
+    "testId": "sdp-math-sch",
+    "removeQuestions": [
+      {
+        "id": "q18",
+        "number": "13"
+      }
+    ],
+    "by": "Mathematics department",
+    "note": "Removed at the request of the mathematics teacher (email of 2 Dec 2026): the question contains an error."
+  },
+  {
+    "id": "2026-12-03-s9-math-sch-q11",
+    "testId": "s9-math-sch",
+    "removeQuestions": [
+      {
+        "id": "q11",
+        "number": "11"
+      }
+    ],
+    "by": "Mathematics department",
+    "note": "Removed at the request of the mathematics teacher (email of 2 Dec 2026): the question contains an error."
+  },
+  {
+    "id": "2026-12-03-s9-math-ent-q11",
+    "testId": "s9-math-ent",
+    "removeQuestions": [
+      {
+        "id": "q11",
+        "number": "11a"
+      },
+      {
+        "id": "q12",
+        "number": "11b"
+      }
+    ],
+    "by": "Mathematics department",
+    "note": "Removed at the request of the mathematics teacher (email of 2 Dec 2026): the question contains an error."
+  }
+]

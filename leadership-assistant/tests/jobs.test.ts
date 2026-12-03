@@ -120,4 +120,22 @@ describe.skipIf(!hasTestDb)("switching school", () => {
     expect(u.bromcomStaffId).toBeNull();
     await db.$client.end();
   });
+
+  it("the first tick after a switch runs the full sync at once, whatever the old school ran today", async () => {
+    const { fixtureDb } = await import("./helpers/fixtureDb");
+    const { claimTick } = await import("@/lib/bromcom/jobs");
+    const db = await fixtureDb(); // synced as school 20001
+    const nightly: JobDef = { name: "nightly-test", mode: "full", dailyAt: { hour: 3, minute: 0 }, entities: () => [] };
+    // The old school's full sync already ran today (03:00 Tbilisi), so by the history alone nothing is due.
+    await db.insert(syncJobs).values({ job: "nightly-test", status: "success", startedAt: new Date("2026-12-02T23:00:00Z") });
+    const now = new Date("2026-12-03T09:00:00Z");
+    const sameSchool = { db, clientFactory: (logger: CallLogger) => fakeClient(SANDBOX, { logger }) };
+    expect((await claimTick(sameSchool, now, [nightly])).claimed).toHaveLength(0);
+
+    const newSchool = { db, clientFactory: (logger: CallLogger) => fakeClient(SANDBOX, { logger, schoolId: "17579" }) };
+    expect((await claimTick(newSchool, now, [nightly])).claimed.map((c) => c.job.name)).toEqual(["nightly-test"]);
+    const left = (await db.execute(`select (select count(*) from bromcom_students)::int r` as never)) as unknown as { r: number }[];
+    expect(left[0].r).toBe(0);
+    await db.$client.end();
+  });
 });

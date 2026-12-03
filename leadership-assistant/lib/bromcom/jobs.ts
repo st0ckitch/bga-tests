@@ -129,9 +129,19 @@ export function summarize(o: JobOutcome): string {
   return `[sync-job] ${o.job} ${o.status} | ${ent} | model: ${tr || "-"} | usersDeactivated=${o.usersDeactivated}`;
 }
 
+/**
+ * Claim the due jobs for a tick. A school switch (sandbox -> BGA is an env change) first clears the
+ * previous school's data and history, so the full sync is due at the very next tick instead of
+ * waiting for tomorrow's nightly run.
+ */
+export async function claimTick(deps: SyncDeps, now = new Date(), jobs: JobDef[] = JOBS) {
+  await ensureSchool(deps.db, deps.clientFactory(() => {}).schoolId);
+  return claimDueJobs(deps.db, now, jobs);
+}
+
 /** Claim and run every due job, one after another. */
 export async function runTick(deps: SyncDeps, now = new Date(), jobs: JobDef[] = JOBS) {
-  const { claimed, busy } = await claimDueJobs(deps.db, now, jobs);
+  const { claimed, busy } = await claimTick(deps, now, jobs);
   const outcomes: JobOutcome[] = [];
   for (const c of claimed) outcomes.push(await runClaimedJob(deps, c, now));
   return { busy, outcomes };

@@ -3,7 +3,7 @@ import { refreshUserAccess } from "@/lib/auth/users";
 import { BromcomClient, type CallLogger } from "./client";
 import { loadBromcomConfig } from "./config";
 import { findEntity, type SyncGroup } from "./entities";
-import { claimDueJobs, claimJobNow, runClaimedJob, summarize, type ClaimedJob } from "./jobs";
+import { claimJobNow, claimTick, runClaimedJob, summarize, type ClaimedJob } from "./jobs";
 import { JOBS } from "./schedule";
 import { ensureSchool } from "./school";
 import { syncEntity, syncGroup, type SyncDeps, type SyncMode, type SyncResult } from "./sync";
@@ -45,7 +45,7 @@ export async function runSync(opts: { group?: SyncGroup; entity?: string; mode?:
  */
 export async function startTick(now = new Date()): Promise<{ started: string[]; busy?: string }> {
   const deps = productionDeps();
-  const { claimed, busy } = await claimDueJobs(deps.db, now);
+  const { claimed, busy } = await claimTick(deps, now);
   runInBackground(deps, claimed, now);
   return { started: claimed.map((c) => c.job.name), busy };
 }

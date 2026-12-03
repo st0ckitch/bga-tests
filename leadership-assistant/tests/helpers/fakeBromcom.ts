@@ -41,10 +41,10 @@ export function fakeFetch(data: Record<string, Record<string, unknown>[]>, calls
 
 export function fakeClient(
   data: Record<string, Record<string, unknown>[]>,
-  opts: { logger?: CallLogger; calls?: RecordedCall[]; pageSize?: number } & ClientOptions = {},
+  opts: { logger?: CallLogger; calls?: RecordedCall[]; pageSize?: number; schoolId?: string } & ClientOptions = {},
 ) {
   return new BromcomClient(
-    { ...TEST_CONFIG, pageSize: opts.pageSize ?? TEST_CONFIG.pageSize },
+    { ...TEST_CONFIG, pageSize: opts.pageSize ?? TEST_CONFIG.pageSize, schoolId: opts.schoolId ?? TEST_CONFIG.schoolId },
     { fetch: fakeFetch(data, opts.calls), logger: opts.logger, sleep: async () => {} },
   );
 }

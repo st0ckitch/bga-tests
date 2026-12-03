@@ -52,7 +52,7 @@ export async function upsertUserOnLogin(
   adminEmailsEnv: string | undefined = process.env.ADMIN_EMAILS,
 ): Promise<SessionUser> {
   const email = normalizeEmail(input.email);
-  if (!isAllowedEmail(email)) throw new Error("This Google account is not allowed to sign in");
+  if (!isAllowedEmail(email)) throw new Error("This Google account is not allowed to sign in (only @bga.ge accounts, or addresses named in ALLOWED_EMAILS)");
 
   let [user] = await db.select().from(appUsers).where(eq(appUsers.email, email));
   if (!user) {

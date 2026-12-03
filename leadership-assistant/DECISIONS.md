@@ -396,3 +396,12 @@ groups count as Primary and Secondary (names are "Grade N", "F1", "F2", "Grade 0
 records cover and behaviour in Bromcom at all, the lawful-basis setting of D51b, the heads of
 department, and the privacy contact. The secrets pasted into chat during setup (Bromcom app secret,
 Anthropic key, Google client secret) are to be rotated now that the setup works.
+
+**D54. A signed-in user with no role gets a fixed message (3 Dec 2026).** On the first real sign-in
+a bga.ge account that was neither in `ADMIN_EMAILS` nor linked to a staff record with classes asked
+for the number of students and the model, given an empty scope, explained a count of 0 and advised
+asking "the Bromcom administrator". Now a turn from a user with no role at all (no stored role, no
+classes or tutor group derived from the data) answers with one fixed sentence, English or Georgian
+by the script of the question, is logged in the audit log as `no_role` at no cost, and never reaches
+the model. A linked teacher without classes is not caught by this: their scope is their own record,
+and an answer explaining that is right.

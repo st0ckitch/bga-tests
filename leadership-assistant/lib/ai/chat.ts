@@ -200,6 +200,20 @@ function humanTitle(tool: string): string {
   return (STATUS[tool] ?? tool).replace(/^(Looking up|Checking|Building|Finding|Running) /, "").replace(/^the /, "").replace(/^./, (c) => c.toUpperCase());
 }
 
+/** Someone with no role sees nothing: not linked to a staff record with classes or a tutor group, and no stored role. */
+export function hasAccess(info: ScopeInfo): boolean {
+  return info.scope.all === true || info.roles.length > 0;
+}
+
+const GEORGIAN_SCRIPT = /[\u10A0-\u10FF]/;
+
+/** Fixed answer for a user with no role, in the language of the question. */
+export function noRoleMessage(question: string): string {
+  return GEORGIAN_SCRIPT.test(question)
+    ? "თქვენი ანგარიში შესულია, მაგრამ მას ჯერ როლი არ აქვს, ამიტომ ასისტენტს სკოლის მონაცემების ჩვენება არ შეუძლია. სთხოვეთ ასისტენტის ადმინისტრატორს, რომ თქვენს ანგარიშს როლი მიანიჭოს."
+    : "Your account is signed in, but it has no role yet, so the assistant cannot show you any school data. Ask the assistant's admin to give your account a role.";
+}
+
 export async function runTurn(input: TurnInput): Promise<{ chatId: string; turnId: number | null; answer: string }> {
   const { db, email, info, question, emit } = input;
   const started = Date.now();
@@ -230,6 +244,13 @@ export async function runTurn(input: TurnInput): Promise<{ chatId: string; turnI
   if (limited) {
     emit({ type: "error", message: limited });
     await audit("limited", input.chatId ?? null, limited);
+    return { chatId: input.chatId ?? "", turnId: null, answer: "" };
+  }
+  // Nothing to show and no point asking the model; the model would otherwise explain a count of 0.
+  if (!hasAccess(info)) {
+    const message = noRoleMessage(question);
+    emit({ type: "error", message });
+    await audit("no_role", input.chatId ?? null, message);
     return { chatId: input.chatId ?? "", turnId: null, answer: "" };
   }
 

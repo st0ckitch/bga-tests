@@ -132,6 +132,22 @@ describe.skipIf(!hasTestDb)("phase 3 with the fixture school", () => {
   });
 
   describe("chat loop", () => {
+    it("a user with no role gets a plain message, in the language of the question, and the model is not called", async () => {
+      const requests: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+      const events: ChatEvent[] = [];
+      const out = await runTurn({ db, email: "new@bga.ge", info: nobody, question: "How many students are there?", today: "2026-12-02", emit: (e) => events.push(e), stream: scripted([], requests) });
+      expect(requests).toHaveLength(0);
+      expect(out.turnId).toBeNull();
+      expect(events).toEqual([{ type: "error", message: expect.stringMatching(/no role yet/) }]);
+      const [row] = await db.select().from(auditLog);
+      expect(row).toMatchObject({ userEmail: "new@bga.ge", outcome: "no_role", costUsd: 0 });
+
+      const georgian: ChatEvent[] = [];
+      await runTurn({ db, email: "new@bga.ge", info: nobody, question: "რამდენი მოსწავლეა სკოლაში?", today: "2026-12-02", emit: (e) => georgian.push(e), stream: scripted([], requests) });
+      expect(requests).toHaveLength(0);
+      expect(georgian).toEqual([{ type: "error", message: expect.stringMatching(/როლი/) }]);
+    });
+
     it("runs tools, streams the answer, adds the How-I-got-this line, saves and audits", async () => {
       const requests: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
       const events: ChatEvent[] = [];

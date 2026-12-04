@@ -2,12 +2,23 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { runTurn, type ChatEvent } from "@/lib/ai/chat";
 import { currentUser, scopeFor, todayTbilisi } from "@/lib/auth/current";
+import { productionDeps } from "@/lib/bromcom/run";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 const Body = z.object({ question: z.string().trim().min(1).max(2000), chatId: z.string().uuid().nullish() });
+
+/** Bromcom access for on-demand refresh; without it (no Bromcom settings) answers come from the copy as it is. */
+function syncDeps() {
+  try {
+    return productionDeps();
+  } catch (e) {
+    console.error("[chat] Bromcom is not configured; answering from the copy as it is", e);
+    return null;
+  }
+}
 
 /** POST {question, chatId?} -> newline-delimited JSON events (ChatEvent). */
 export async function POST(req: Request) {
@@ -22,7 +33,7 @@ export async function POST(req: Request) {
     async start(controller) {
       const emit = (e: ChatEvent) => controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
       try {
-        await runTurn({ db: getDb(), email: user.email, viewAs: user.viewAs, info, question: parsed.data.question, chatId: parsed.data.chatId, today: todayTbilisi(), emit });
+        await runTurn({ db: getDb(), email: user.email, viewAs: user.viewAs, info, question: parsed.data.question, chatId: parsed.data.chatId, today: todayTbilisi(), emit, syncDeps: syncDeps() });
       } catch (e) {
         console.error("[chat] route failed", e);
         emit({ type: "error", message: "Something went wrong. Please try again." });

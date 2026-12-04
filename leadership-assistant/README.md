@@ -104,7 +104,8 @@ What the tests cover (phase 2 adds the last five):
    `school` (students, classes, lessons, attendance_marks, results, behaviour_events, ...) from
    the raw tables. Column names come from Bromcom's API description (`docs/bromcom-v2-columns.md`).
 3. **Data layer** (`lib/data`): typed, scoped queries used by the AI tools in phase 3, each
-   returning rows plus the "How I got this" details (source, filters, date range, row count).
+   returning rows plus the "How I got this" details (source, filters, date range, row count) and
+   when each area's copy was taken from Bromcom (`how.data_as_of`, D55).
 
 | Data function | Answers |
 | --- | --- |
@@ -145,6 +146,14 @@ one job at a time (`lib/bromcom/schedule.ts`):
 | cover | hourly, school hours | cover (last 7 days) and staff absences |
 | assessment | every 2 hours | results entered in the last 14 days, plus marksheet structure |
 | behaviour | every 2 hours | all behaviour, full |
+
+On-demand refresh (DECISIONS.md D55): before a question that reaches into the last 7 days, the areas
+it needs (attendance, behaviour, cover, marks) are refreshed first if their copy is more than 5
+minutes old, with a status line while it runs; when a user says something is missing or asks to
+check again, the assistant's `refresh_data` tool fetches anew unless the copy is under a minute old.
+A refresh is the area's ordinary job run at once, under the same one-job-at-a-time lock. Every
+answer that used data ends with a "Data as of" line per area, and the model is told when each copy
+was taken, so it never presents the copy as Bromcom itself.
 
 Manual runs: **Run full sync now** on the admin Sync status page, `npm run sync -- people` (a group)
 or `npm run sync -- Students` (one entity), or

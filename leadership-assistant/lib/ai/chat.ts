@@ -15,7 +15,9 @@ import type { Db } from "@/db";
 import { auditLog, chats, chatTurns } from "@/db/schema";
 import type { ScopeInfo } from "@/lib/auth/scope";
 import { tbilisiInstant } from "@/lib/bromcom/schedule";
+import type { SyncDeps } from "@/lib/bromcom/sync";
 import { costUsd, type Usage } from "./cost";
+import { freshnessLine, TurnFreshness } from "./freshness";
 import { RULES, userContext } from "./prompt";
 import { DATA_TOOLS, executeTool, flatColumns, TOOL_DEFINITIONS, type DisplayItem, type StoredResult, type ToolContext } from "./tools";
 
@@ -45,6 +47,8 @@ export interface TurnInput {
   emit: (e: ChatEvent) => void;
   stream?: StreamFn;
   now?: Date;
+  /** Bromcom access for on-demand refresh (DECISIONS D55). Absent or null: answer from the copy as it is. */
+  syncDeps?: SyncDeps | null;
   /** Tests: see every tool result and display item of the turn. */
   inspect?: (ctx: ToolContext) => void;
 }
@@ -76,6 +80,7 @@ const STATUS: Record<string, string> = {
   get_student_profile: "Building the student profile",
   get_students_at_risk: "Checking students at risk",
   run_query: "Running a custom query",
+  refresh_data: "Fetching the latest data from Bromcom",
   show_table: "Preparing a table",
   create_chart: "Preparing a chart",
 };
@@ -258,10 +263,11 @@ export async function runTurn(input: TurnInput): Promise<{ chatId: string; turnI
   emit({ type: "meta", chatId: chat.id });
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [...(await history(db, chat.id)), { role: "user", content: question }];
-  const ctx: ToolContext = { db, info, today: input.today, results: [], display: [] };
+  const freshness = new TurnFreshness(db, input.syncDeps ?? null, (text) => emit({ type: "status", text }), () => input.now ?? new Date());
+  const ctx: ToolContext = { db, info, today: input.today, results: [], display: [], freshness };
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
     { type: "text", text: RULES, cache_control: { type: "ephemeral" } },
-    { type: "text", text: userContext(info, input.today, email) },
+    { type: "text", text: userContext(info, input.today, email, await freshnessLine(db)) },
   ];
 
   let answer = "";
@@ -331,6 +337,8 @@ export async function runTurn(input: TurnInput): Promise<{ chatId: string; turnI
     input.inspect?.(ctx);
     for (const item of ctx.display) emit({ type: "display", item });
     const how = await howLines(db, ctx.results);
+    const asOf = Object.entries(freshness.describe());
+    if (asOf.length) how.push(`Data as of: ${asOf.map(([area, when]) => `${area} ${when}`).join(" · ")}`);
     if (how.length) emit({ type: "how", lines: how });
 
     const dataNote = toolLog.length

@@ -59,6 +59,8 @@ medical, SEN, contacts' phones and addresses, photos, and other special-category
 - **BehaviourEventRecords**: studentID(int32), eventID(int32), ownerID(int32), classID?, locationID?, witness?, witnessID?, eventDate(date-time), adjustment(int32), comment?, processed, subject?, subjectID?, department?, departmentID?, actioned(int32), eventRecordID(int32), dayOfWeek?, timetableDay?, weekDisplayName?, weekNumber?, reviewCompleted?, reviewDate?, reviewedBy?, reviewNotes?, periodDisplayName?, ~~internalComment~~, instant(date-time), loggedBy?, createdBy?, owner?
 - **BehaviourEvents**: eventID(int32), eventName?, commentsRequired, adminUseOnly?, eventDescription?, attendanceMark?, attendancePeriod?, protected, eventTypeID?, startDate, endDate?, excludeFromReportTotals?, outcomeRequired?, eventGroupID?, detentionTypeId?
 - **BehaviourEventTypes**: eventTypeID(int32), eventTypeName?, eventTypeDescription?, startDate, endDate?
+- **BehaviourEventCategories** (as returned by BGA's school on 4 Dec 2026): eventID(int32), eventCategoryStartDate(date-time), eventCategoryEndDate?, categoryName? (Positive, Negative or Neutral), categoryDescription?
+- **BehaviourEventGroups** (as returned by BGA's school on 4 Dec 2026): eventGroupID(int32), eventGroupName?, eventGroupDescription?
 - **StudentEventRecordTotals**: studentID(int32), numberOfPositiveEvents?, numberOfNegativeEvents?, numberOfNeutralEvents?
 - **StudentDetentions**: detentionID(int32), studentID(int32), detentionTypeDescription?, detentionTypeName?, priority(int32), detentionStartDate?, detentionEndDate?, detentionPeriodName?, employeeID?, locationID?, mark?, minute(int32), isDetentionScheduled?, isAuthorised?, isEscalated?, periodDisplayName?, eventRecordID?, detentionSource?, modifiedByName?
 

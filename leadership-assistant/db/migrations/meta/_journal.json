@@ -50,6 +50,13 @@
       "when": 1796201934300,
       "tag": "0006_scoped_staff_view",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796385747724,
+      "tag": "0007_behaviour_categories_groups",
+      "breakpoints": true
     }
   ]
 }

@@ -179,9 +179,14 @@ describe.skipIf(!hasTestDb)("phase 2 data pipeline on a fixture school", () => {
     it("events by class in November", async () => {
       const r = await data.getBehaviour(db, FULL_SCOPE, { range: NOV, groupBy: "class" });
       expect(r.rows).toEqual([
-        { key: "1001", label: "8 Blue Maths", events: 4, positive: 1, negative: 3, neutral: 0, points: -2 },
-        { key: "1003", label: "9 Maths", events: 1, positive: 0, negative: 1, neutral: 0, points: -1 },
+        { key: "1001", label: "8 Blue Maths", events: 4, positive: 1, negative: 3, neutral: 0, points: 1 },
+        { key: "1003", label: "9 Maths", events: 1, positive: 0, negative: 1, neutral: 0, points: 0 },
       ]);
+    });
+
+    it("categories come from Bromcom's own list, or else from the sign of the points (D56)", async () => {
+      const r = await data.getBehaviourEvents(db, FULL_SCOPE, { range: NOV });
+      expect(new Set(r.rows.map((x) => `${x.typeName}:${x.category}`))).toEqual(new Set(["Disruption:negative", "Merit:positive"]));
     });
 
     it("returns comments as data, newest first", async () => {

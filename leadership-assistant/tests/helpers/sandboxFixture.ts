@@ -36,7 +36,8 @@ const result = (resultID: number, marksheetID: number, assessmentColumnID: numbe
 });
 
 const beh = (eventRecordID: number, studentID: number, eventID: number, classID: number, date: string, comment: string) => ({
-  eventRecordID, studentID, eventID, ownerID: 501, classID, eventDate: T(date, "10:00"), adjustment: eventID === 11 ? -1 : 1,
+  // Disruption carries no points, so only Bromcom's category list can classify it; Merit has no category row, so its +1 does.
+  eventRecordID, studentID, eventID, ownerID: 501, classID, eventDate: T(date, "10:00"), adjustment: eventID === 11 ? 0 : 1,
   comment, processed: true, actioned: 0, instant: T(date, "10:00"), internalComment: "CONFIDENTIAL internal note",
 });
 
@@ -142,13 +143,21 @@ export const SANDBOX: Record<string, Record<string, unknown>[]> = {
     result(7, 51, 84, 101, "Works hard and asks good questions.", null, "false"),
     result(8, 52, 83, 104, "7", 7),
   ],
+  // As at BGA, the event types are school phases, not polarities (DECISIONS D56).
   BehaviourEventTypes: [
-    { eventTypeID: 1, eventTypeName: "Negative", startDate: D("2020-01-01") },
-    { eventTypeID: 2, eventTypeName: "Positive", startDate: D("2020-01-01") },
+    { eventTypeID: 1, eventTypeName: "Secondary", eventTypeDescription: "Grades 6 to 12", startDate: D("2020-01-01") },
+    { eventTypeID: 2, eventTypeName: "Primary", eventTypeDescription: "F1 to Grade 5", startDate: D("2020-01-01") },
+  ],
+  BehaviourEventGroups: [
+    { eventGroupID: 1, eventGroupName: "Rewards", eventGroupDescription: "Medals and tokens" },
+    { eventGroupID: 4, eventGroupName: "Classroom behaviour", eventGroupDescription: "Consequences and removals" },
   ],
   BehaviourEvents: [
-    { eventID: 11, eventName: "Disruption", eventTypeID: 1, commentsRequired: false, protected: false, startDate: D("2020-01-01") },
-    { eventID: 12, eventName: "Merit", eventTypeID: 2, commentsRequired: false, protected: false, startDate: D("2020-01-01") },
+    { eventID: 11, eventName: "Disruption", eventTypeID: 1, eventGroupID: 4, commentsRequired: false, protected: false, startDate: D("2020-01-01") },
+    { eventID: 12, eventName: "Merit", eventTypeID: 2, eventGroupID: 1, commentsRequired: false, protected: false, startDate: D("2020-01-01") },
+  ],
+  BehaviourEventCategories: [
+    { eventID: 11, eventCategoryStartDate: D("2020-01-01"), eventCategoryEndDate: null, categoryName: "Negative", categoryDescription: "Negative" },
   ],
   BehaviourEventRecords: [
     beh(301, 102, 11, 1001, "2026-11-02", "Talking during the test"),

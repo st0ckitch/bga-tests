@@ -275,15 +275,27 @@ export const MAPPINGS: TableMapping[] = [
     target: "behaviour_events",
     source: "BehaviourEventRecords",
     join: `left join bromcom_behaviour_events e on e.id = d.data->>'eventID'
-      left join bromcom_behaviour_event_types ty on ty.id = e.data->>'eventTypeID'`,
+      left join bromcom_behaviour_event_types ty on ty.id = e.data->>'eventTypeID'
+      left join lateral (
+        select c.data->>'categoryName' as name from bromcom_behaviour_event_categories c
+        where c.data->>'eventID' = d.data->>'eventID'
+        order by (nullif(c.data->>'eventCategoryEndDate', '') is null) desc, c.data->>'eventCategoryStartDate' desc limit 1
+      ) cat on true`,
     columns: {
       id: `sql:concat(d.data->>'eventRecordID', '-', d.data->>'studentID')`,
       student_id: "studentID",
       event_date: day("eventDate"),
       type_name: `sql:coalesce(nullif(e.data->>'eventName', ''), nullif(ty.data->>'eventTypeName', ''), 'Event')`,
-      // (verify) From the event type's name.
-      category: `sql:case when coalesce(ty.data->>'eventTypeName', '') ~* 'positive|achievement|reward|merit|praise' then 'positive'
-          when coalesce(ty.data->>'eventTypeName', '') ~* 'negative|behaviour|sanction|incident|concern|detention' then 'negative' else 'neutral' end`,
+      // Bromcom's own category of the event (BehaviourEventCategories, DECISIONS D56); without one, the sign of
+      // the points; the event type's name is a last resort from the sandbox, whose types were named Positive / Negative
+      // (BGA's are Primary / Secondary, a school phase).
+      category: `sql:case
+          when lower(cat.name) in ('positive', 'negative', 'neutral') then lower(cat.name)
+          when (d.data->>'adjustment') ~ '^-?[0-9]+$' and (d.data->>'adjustment')::int > 0 then 'positive'
+          when (d.data->>'adjustment') ~ '^-?[0-9]+$' and (d.data->>'adjustment')::int < 0 then 'negative'
+          when coalesce(ty.data->>'eventTypeName', '') ~* 'positive|achievement|reward|merit|praise' then 'positive'
+          when coalesce(ty.data->>'eventTypeName', '') ~* 'negative|behaviour|sanction|incident|concern|detention' then 'negative'
+          else 'neutral' end`,
       points: "adjustment",
       staff_id: "ownerID",
       class_id: "classID",

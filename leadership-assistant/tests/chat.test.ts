@@ -3,12 +3,14 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
-import { auditLog } from "@/db/schema";
+import { auditLog, syncJobs } from "@/db/schema";
 import { checkLimits, loadChat, runTurn, type ChatEvent, type StreamFn } from "@/lib/ai/chat";
 import { executeTool, TOOL_DEFINITIONS, type ToolContext } from "@/lib/ai/tools";
 import { buildScope, describeScope, type ScopeInfo } from "@/lib/auth/scope";
 import { hasTestDb } from "./helpers/db";
+import { fakeClient } from "./helpers/fakeBromcom";
 import { fixtureDb } from "./helpers/fixtureDb";
+import { FULL_FIXTURE } from "./refresh.test";
 
 type Block = Anthropic.Beta.BetaContentBlock;
 const msg = (content: Block[], stop: string): Anthropic.Beta.BetaMessage =>
@@ -64,7 +66,7 @@ describe.skipIf(!hasTestDb)("phase 3 with the fixture school", () => {
     await db?.$client.end();
   });
   beforeEach(async () => {
-    await db.execute(sql`truncate chats, chat_turns, audit_log cascade`);
+    await db.execute(sql`truncate chats, chat_turns, audit_log, sync_jobs cascade`);
   });
 
   describe("scope from roles and data", () => {
@@ -169,7 +171,10 @@ describe.skipIf(!hasTestDb)("phase 3 with the fixture school", () => {
       expect(out.answer).toBe("Attendance was 77.8%.");
       expect(events.map((e) => e.type)).toEqual(["meta", "status", "text", "how", "done"]);
       const how = events.find((e) => e.type === "how") as { lines: string[] };
-      expect(how.lines).toEqual(["lesson attendance · class: 8 Blue Maths · by: student · 1 Nov 2026 to 30 Nov 2026 · 3 rows"]);
+      expect(how.lines).toEqual(["lesson attendance · class: 8 Blue Maths · by: student · 1 Nov 2026 to 30 Nov 2026 · 3 rows", "Data as of: attendance never synced"]);
+      // The model is told when the copy was taken, in the tool result and in the system prompt.
+      expect(JSON.parse((requests[1].messages.at(-1)!.content as { content: string }[])[0].content).how.data_as_of).toEqual({ attendance: "never synced" });
+      expect((requests[0].system as { text: string }[])[1].text).toMatch(/Copy of Bromcom taken \(Tbilisi time\): attendance never/);
       // Request shape: cached rules, tools, model, fallback, effort.
       expect(requests[0]).toMatchObject({ model: "claude-opus-5-5", fallbacks: "default", betas: ["server-side-fallback-2026-07-01"], output_config: { effort: "medium" } });
       expect((requests[0].system as { cache_control?: unknown }[])[0].cache_control).toEqual({ type: "ephemeral" });
@@ -179,6 +184,48 @@ describe.skipIf(!hasTestDb)("phase 3 with the fixture school", () => {
       expect(a).toMatchObject({ userEmail: "t@bga.ge", outcome: "answered", inputTokens: 200, outputTokens: 100, cacheReadTokens: 2000 });
       expect(a.tools).toEqual([{ name: "get_attendance", input: expect.any(Object), rows: 3 }]);
       expect(a.costUsd).toBeGreaterThan(0);
+    });
+
+    it("refresh_data fetches from Bromcom, tells the model to look again, and the answer says when the data was taken", async () => {
+      await db.insert(syncJobs).values({ job: "behaviour", status: "success", startedAt: new Date("2026-12-02T05:00:00Z"), finishedAt: new Date("2026-12-02T05:01:00Z") });
+      const now = new Date("2026-12-02T09:05:00Z"); // 13:05 in Tbilisi
+      const events: ChatEvent[] = [];
+      const requests: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+      const out = await runTurn({
+        db, email: "t@bga.ge", info: slt, question: "Emin has an event today, check again", today: "2026-12-02", now, emit: (e) => events.push(e),
+        syncDeps: { db, clientFactory: (logger) => fakeClient(FULL_FIXTURE, { logger }) },
+        stream: scripted(
+          [
+            msg([toolUse("a", "refresh_data", { areas: ["behaviour"] })], "tool_use"),
+            msg([toolUse("b", "get_behaviour", { from: "2026-11-01", to: "2026-12-02", list_events: true })], "tool_use"),
+            msg([text("Fetched just now: 5 events.")], "end_turn"),
+          ],
+          requests,
+        ),
+      });
+      expect(out.answer).toBe("Fetched just now: 5 events.");
+      expect(events.filter((e) => e.type === "status").map((e) => (e as { text: string }).text)).toEqual(["Fetching the latest data from Bromcom", "Refreshing behaviour from Bromcom", "Looking up behaviour"]);
+      const result = (k: number) => JSON.parse((requests[k].messages.at(-1)!.content as { content: string }[])[0].content);
+      expect(result(1)).toMatchObject({ refreshed: ["behaviour"], data_as_of: { behaviour: "2 Dec, 13:05 (refreshed now)" }, note: expect.stringMatching(/run the lookup again/) });
+      expect(result(2).how.data_as_of).toEqual({ behaviour: "2 Dec, 13:05 (refreshed now)" });
+      const how = events.find((e) => e.type === "how") as { lines: string[] };
+      expect(how.lines.at(-1)).toBe("Data as of: behaviour 2 Dec, 13:05 (refreshed now)");
+      const jobs = await db.select().from(syncJobs).orderBy(syncJobs.id);
+      expect(jobs.map((j) => [j.job, j.status])).toEqual([
+        ["behaviour", "success"],
+        ["behaviour", "success"],
+      ]);
+      // Less than a minute later the copy is current: no second fetch, and the model is told so.
+      const again: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+      await runTurn({
+        db, email: "t@bga.ge", info: slt, question: "check once more", today: "2026-12-02", now: new Date(now.getTime() + 30_000), emit: () => {},
+        syncDeps: { db, clientFactory: (logger) => fakeClient(FULL_FIXTURE, { logger }) },
+        stream: scripted([msg([toolUse("a", "refresh_data", { areas: ["behaviour", "attendance"] })], "tool_use"), msg([text("Still 5.")], "end_turn")], again),
+      });
+      const second = JSON.parse((again[1].messages.at(-1)!.content as { content: string }[])[0].content);
+      expect(second.refreshed).toEqual(["attendance"]);
+      expect(second.data_as_of.behaviour).toBe("2 Dec, 13:05");
+      expect(second.note).toMatch(/Fetched attendance from Bromcom just now/);
     });
 
     it("follow-ups replay earlier turns as text with a note of the data used", async () => {

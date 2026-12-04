@@ -405,3 +405,48 @@ classes or tutor group derived from the data) answers with one fixed sentence, E
 by the script of the question, is logged in the audit log as `no_role` at no cost, and never reaches
 the model. A linked teacher without classes is not caught by this: their scope is their own record,
 and an answer explaining that is right.
+
+
+**D55. On-demand refresh, and an as-of time on every answer (4 Dec 2026).** On the first day with a
+real user, the assistant was asked for a student's behaviour report, found nothing and said so, then
+said so again after "check again"; a phone confiscation entered in Bromcom that morning appeared
+only when the user insisted it was there. The copy had been taken by the 2-hourly behaviour job at
+11:04 Tbilisi, the questions came between that run and the next one at 13:01, and nothing said how
+old the copy was: the header's "Data updated" shows the latest run of any job (attendance runs every
+30 minutes), and the model, told only to say "there is no data" when a tool returns no rows,
+presented the copy as Bromcom itself. Three changes. (1) Before a lookup that reaches into the last
+7 days (or has no date range, as the marks tools do), the area it reads is refreshed when its copy
+is older than 5 minutes: the area's ordinary job is run at once under the same one-job-at-a-time
+lock, with "Refreshing behaviour from Bromcom" as the status line (`lib/bromcom/refresh.ts`,
+`lib/ai/freshness.ts`). Older date ranges use the copy as it is; a copy that was never taken is
+fetched whatever the range. (2) A new tool, `refresh_data`, fetches an area again unless the copy is
+under a minute old; the rules tell the model to call it before saying that something is absent,
+when the user says Bromcom has data it did not show, or when asked to check again, and then to run
+the lookup again. (3) Every data result carries `how.data_as_of` per area, the system prompt says
+when each copy was taken, and the "How I got this" block ends with a line such as "Data as of:
+behaviour 4 Dec, 13:05 (refreshed now)". The rules forbid "does not exist in Bromcom" in favour of
+"the data, as of that time, has no record of it". A refresh that fails, or finds another job
+running, leaves the copy as it was and says so in that line. Cost: at most one extra sync per area
+per 5 minutes across all users, a few seconds for behaviour and cover and up to a minute for
+attendance, during which the user sees the status line; parallel tool calls in one turn share one
+refresh. The chat route passes Bromcom access into the turn; tests pass none, or a fake Bromcom.
+The second event the user expected was a test entry saved against "Test Student", so that part of
+the answer was right. The header's "Data updated" is unchanged; the per-answer line is the one to
+trust.
+
+**D56. Behaviour categories come from Bromcom's own list (4 Dec 2026).** Every BGA behaviour event
+came out "neutral". The mapping read the category from the event type's name, which on the sandbox
+was "Positive" or "Negative"; BGA's two event types are "Primary" (F1 to Grade 5) and "Secondary"
+(Grades 6 to 12), a school phase. A probe against BGA's school (catalogue data only, no student
+rows; the probe service was removed afterwards) found `BehaviourEventCategories`, one row per event
+with Positive, Negative or Neutral and a date range, and `BehaviourEventGroups` (Rewards, House
+points, Certificates, Classroom behaviour, Punctuality, Homework, Uniform, phones and items, Serious
+incidents, Behaviour reports, Primary behaviour levels, Academic comments), and that each record's
+`adjustment` carries signed points (+1 for medals, house points and tokens, -1 to -3 for sanctions),
+which match Bromcom's own totals of 6 positive and 13 negative events. Both endpoints are now synced
+with the behaviour group (migration 0007); the category is Bromcom's where there is one, else the
+sign of the points, else the old name rule, else neutral. The fixture school now has BGA-like type
+names, a category row for one event and signed points for the other, so both paths are tested. The
+group names are stored for later use, such as naming event types in plain words, but not shown yet.
+The categories appear in the app after the next behaviour sync, which the on-demand refresh of D55
+brings forward to the next behaviour question.

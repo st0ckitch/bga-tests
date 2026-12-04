@@ -10,6 +10,8 @@ import type { ScopeInfo } from "@/lib/auth/scope";
 import * as data from "@/lib/data";
 import { BadInputError, NoAccessError, type DataMeta, type DataResult } from "@/lib/data";
 import { QUERY_VIEWS, runQuery } from "@/lib/data/query";
+import { AUTO_MAX_AGE_MS, FORCED_MIN_AGE_MS, REFRESH_AREAS, type RefreshArea } from "@/lib/bromcom/refresh";
+import { AREA_LABELS, describeFreshness, type TurnFreshness } from "./freshness";
 
 export interface StoredResult {
   id: string;
@@ -28,6 +30,8 @@ export interface ToolContext {
   today: string;
   results: StoredResult[];
   display: DisplayItem[];
+  /** Keeps the copy of Bromcom fresh enough for this turn (DECISIONS D55); absent in unit tests. */
+  freshness?: TurnFreshness;
 }
 
 interface ToolDef<S extends z.ZodType> {
@@ -41,8 +45,30 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("yyyy-mm-dd");
 const id = z.string().min(1).max(40);
 const range = { from: date.describe("First day, yyyy-mm-dd"), to: date.describe("Last day, yyyy-mm-dd (inclusive)") };
 const MAX_ROWS_TO_MODEL = 40;
+/** A question that reaches into the last week gets a copy at most AUTO_MAX_AGE_MS old; older ranges use the copy as it is. */
+const RECENT_DAYS = 6;
 
-function store(ctx: ToolContext, tool: string, res: DataResult<unknown>): unknown {
+function daysBefore(today: string, days: number): string {
+  const d = new Date(`${today}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+type AsOf = Record<string, string>;
+
+/**
+ * Before a lookup: make the areas it reads fresh enough for its date range (no range = the current
+ * state, always recent) and say when each copy was taken, for the tool result (how.data_as_of).
+ */
+async function fresh(ctx: ToolContext, areas: RefreshArea[], to?: string): Promise<AsOf | undefined> {
+  if (!ctx.freshness) return undefined;
+  const recent = to === undefined || to >= daysBefore(ctx.today, RECENT_DAYS);
+  const states = await Promise.all(areas.map((a) => ctx.freshness!.ensure(a, recent ? AUTO_MAX_AGE_MS : Number.POSITIVE_INFINITY)));
+  // Describe the turn's state: a refresh earlier in this answer still counts for this lookup.
+  return Object.fromEntries(states.map((f) => [AREA_LABELS[f.area], describeFreshness(ctx.freshness!.used.get(f.area) ?? f)]));
+}
+
+function store(ctx: ToolContext, tool: string, res: DataResult<unknown>, asOf?: AsOf): unknown {
   const rid = `r${ctx.results.length + 1}`;
   ctx.results.push({ id: rid, tool, rows: res.rows as Record<string, unknown>[], meta: res.meta });
   const truncated = res.rows.length > MAX_ROWS_TO_MODEL;
@@ -51,7 +77,7 @@ function store(ctx: ToolContext, tool: string, res: DataResult<unknown>): unknow
     row_count: res.rows.length,
     rows: truncated ? res.rows.slice(0, MAX_ROWS_TO_MODEL) : res.rows,
     ...(truncated ? { truncated: `Only the first ${MAX_ROWS_TO_MODEL} rows are shown to you; show_table(${rid}) shows all ${res.rows.length} to the user.` } : {}),
-    how: { source: res.meta.source, filters: res.meta.filters, date_range: res.meta.dateRange, note: res.meta.note },
+    how: { source: res.meta.source, filters: res.meta.filters, date_range: res.meta.dateRange, note: res.meta.note, ...(asOf ? { data_as_of: asOf } : {}) },
   };
 }
 
@@ -111,10 +137,11 @@ export const TOOLS = [
       limit_pct: z.number().min(1).max(100).optional(),
     }),
     run: async (ctx, i) => {
+      const asOf = await fresh(ctx, ["attendance"], i.to);
       const f = { range: { from: i.from, to: i.to }, studentId: i.student_id, classId: i.class_id, yearGroupId: i.year_group_id, tutorGroupId: i.tutor_group_id, teacherId: i.teacher_id };
-      if (i.report === "late_students") return store(ctx, "get_attendance", await data.getLateStudents(ctx.db, ctx.info.scope, { ...f, minLates: i.min_lates }));
-      if (i.report === "absence_limit") return store(ctx, "get_attendance", await data.getAbsenceLimit(ctx.db, ctx.info.scope, { ...f, limitPct: i.limit_pct }));
-      return store(ctx, "get_attendance", await data.getAttendance(ctx.db, ctx.info.scope, { ...f, groupBy: i.group_by }));
+      if (i.report === "late_students") return store(ctx, "get_attendance", await data.getLateStudents(ctx.db, ctx.info.scope, { ...f, minLates: i.min_lates }), asOf);
+      if (i.report === "absence_limit") return store(ctx, "get_attendance", await data.getAbsenceLimit(ctx.db, ctx.info.scope, { ...f, limitPct: i.limit_pct }), asOf);
+      return store(ctx, "get_attendance", await data.getAttendance(ctx.db, ctx.info.scope, { ...f, groupBy: i.group_by }), asOf);
     },
   }),
   tool({
@@ -136,15 +163,16 @@ export const TOOLS = [
       min_steps: z.number().int().min(1).max(10).optional(),
     }),
     run: async (ctx, i) => {
+      const asOf = await fresh(ctx, ["assessment"]);
       const f = { assessmentName: i.assessment_name, assessmentId: i.assessment_id, classId: i.class_id, subjectId: i.subject_id, studentId: i.student_id, teacherId: i.teacher_id, kind: i.kind, semester: i.semester };
       const s = ctx.info.scope;
-      if (i.report === "summary") return store(ctx, "get_assessment_results", await data.getAssessmentSummary(ctx.db, s, f));
-      if (i.report === "automatic_u") return store(ctx, "get_assessment_results", await data.getAutomaticU(ctx.db, s, f));
+      if (i.report === "summary") return store(ctx, "get_assessment_results", await data.getAssessmentSummary(ctx.db, s, f), asOf);
+      if (i.report === "automatic_u") return store(ctx, "get_assessment_results", await data.getAutomaticU(ctx.db, s, f), asOf);
       if (i.report === "grade_drops") {
         if (!i.from_semester) throw new BadInputError("grade_drops needs from_semester");
-        return store(ctx, "get_assessment_results", await data.getGradeDrops(ctx.db, s, { fromSemester: i.from_semester, toSemester: i.to_semester, minSteps: i.min_steps, classId: i.class_id, subjectId: i.subject_id, studentId: i.student_id }));
+        return store(ctx, "get_assessment_results", await data.getGradeDrops(ctx.db, s, { fromSemester: i.from_semester, toSemester: i.to_semester, minSteps: i.min_steps, classId: i.class_id, subjectId: i.subject_id, studentId: i.student_id }), asOf);
       }
-      return store(ctx, "get_assessment_results", await data.getResults(ctx.db, s, f));
+      return store(ctx, "get_assessment_results", await data.getResults(ctx.db, s, f), asOf);
     },
   }),
   tool({
@@ -161,9 +189,10 @@ export const TOOLS = [
       only_incomplete: z.boolean().optional(),
     }),
     run: async (ctx, i) => {
+      const asOf = await fresh(ctx, ["assessment"]);
       const f = { assessmentName: i.assessment_name, classId: i.class_id, subjectId: i.subject_id, teacherId: i.teacher_id, kind: i.kind, semester: i.semester };
-      if (i.report === "by_teacher") return store(ctx, "get_missing_marks", await data.getMarkCompletion(ctx.db, ctx.info.scope, { ...f, onlyIncomplete: i.only_incomplete }));
-      return store(ctx, "get_missing_marks", await data.getMissingMarks(ctx.db, ctx.info.scope, f));
+      if (i.report === "by_teacher") return store(ctx, "get_missing_marks", await data.getMarkCompletion(ctx.db, ctx.info.scope, { ...f, onlyIncomplete: i.only_incomplete }), asOf);
+      return store(ctx, "get_missing_marks", await data.getMissingMarks(ctx.db, ctx.info.scope, f), asOf);
     },
   }),
   tool({
@@ -171,9 +200,10 @@ export const TOOLS = [
     description: "Lessons that took place with no register (no lesson marks). report=lessons lists them; report=by_teacher gives the completion rate per teacher. Future lessons are never counted.",
     schema: z.object({ ...range, report: z.enum(["lessons", "by_teacher"]).default("lessons"), teacher_id: id.optional(), class_id: id.optional() }),
     run: async (ctx, i) => {
+      const asOf = await fresh(ctx, ["attendance"], i.to);
       const f = { range: { from: i.from, to: i.to }, staffId: i.teacher_id, classId: i.class_id, today: ctx.today };
-      if (i.report === "by_teacher") return store(ctx, "get_missing_registers", await data.getRegisterCompletion(ctx.db, ctx.info.scope, f));
-      return store(ctx, "get_missing_registers", await data.getMissingRegisters(ctx.db, ctx.info.scope, f));
+      if (i.report === "by_teacher") return store(ctx, "get_missing_registers", await data.getRegisterCompletion(ctx.db, ctx.info.scope, f), asOf);
+      return store(ctx, "get_missing_registers", await data.getMissingRegisters(ctx.db, ctx.info.scope, f), asOf);
     },
   }),
   tool({
@@ -189,40 +219,71 @@ export const TOOLS = [
       category: z.enum(["positive", "negative", "neutral"]).optional(),
     }),
     run: async (ctx, i) => {
+      const asOf = await fresh(ctx, ["behaviour"], i.to);
       const f = { range: { from: i.from, to: i.to }, studentId: i.student_id, classId: i.class_id, yearGroupId: i.year_group_id, category: i.category };
-      if (i.list_events) return store(ctx, "get_behaviour", await data.getBehaviourEvents(ctx.db, ctx.info.scope, f));
-      return store(ctx, "get_behaviour", await data.getBehaviour(ctx.db, ctx.info.scope, { ...f, groupBy: i.group_by }));
+      if (i.list_events) return store(ctx, "get_behaviour", await data.getBehaviourEvents(ctx.db, ctx.info.scope, f), asOf);
+      return store(ctx, "get_behaviour", await data.getBehaviour(ctx.db, ctx.info.scope, { ...f, groupBy: i.group_by }), asOf);
     },
   }),
   tool({
     name: "get_timetable",
     description: "Lessons in a date range for a teacher (staff_id), class or student: time, period, class, subject, room, number of students and how many are marked absent so far.",
     schema: z.object({ ...range, staff_id: id.optional(), class_id: id.optional(), student_id: id.optional() }),
-    run: async (ctx, i) => store(ctx, "get_timetable", await data.getTimetable(ctx.db, ctx.info.scope, { range: { from: i.from, to: i.to }, staffId: i.staff_id, classId: i.class_id, studentId: i.student_id })),
+    run: async (ctx, i) => {
+      const asOf = await fresh(ctx, ["attendance"], i.to);
+      return store(ctx, "get_timetable", await data.getTimetable(ctx.db, ctx.info.scope, { range: { from: i.from, to: i.to }, staffId: i.staff_id, classId: i.class_id, studentId: i.student_id }), asOf);
+    },
   }),
   tool({
     name: "get_cover",
     description: "Cover lessons (who is absent, who covers) and, with include_absences=true, staff absences. Teachers see only their own; HoDs their department; SLT everyone.",
     schema: z.object({ ...range, staff_id: id.optional(), include_absences: z.boolean().optional() }),
     run: async (ctx, i) => {
+      const asOf = await fresh(ctx, ["cover"], i.to);
       const f = { range: { from: i.from, to: i.to }, staffId: i.staff_id };
-      const cover = store(ctx, "get_cover", await data.getCover(ctx.db, ctx.info.scope, f));
+      const cover = store(ctx, "get_cover", await data.getCover(ctx.db, ctx.info.scope, f), asOf);
       if (!i.include_absences) return cover;
-      return { cover, absences: store(ctx, "get_cover", await data.getStaffAbsences(ctx.db, ctx.info.scope, f)) };
+      return { cover, absences: store(ctx, "get_cover", await data.getStaffAbsences(ctx.db, ctx.info.scope, f), asOf) };
     },
   }),
   tool({
     name: "get_student_profile",
     description: "One combined summary for a student: attendance (total and by class), marks, behaviour, recent events and report comments, limited to what the user may see. Use for profiles, parent meeting notes and writing comments.",
     schema: z.object({ student_id: id, ...range, subject_id: id.optional() }),
-    run: async (ctx, i) => store(ctx, "get_student_profile", await data.getStudentProfile(ctx.db, ctx.info.scope, { studentId: i.student_id, range: { from: i.from, to: i.to }, subjectId: i.subject_id })),
+    run: async (ctx, i) => {
+      const asOf = await fresh(ctx, ["attendance", "behaviour", "assessment"], i.to);
+      return store(ctx, "get_student_profile", await data.getStudentProfile(ctx.db, ctx.info.scope, { studentId: i.student_id, range: { from: i.from, to: i.to }, subjectId: i.subject_id }), asOf);
+    },
   }),
   tool({
     name: "get_students_at_risk",
     description: "Rule-based risk flags with the rule that fired: over the absence limit, 3+ negative behaviour events, missing summative marks, a U, and (if from_semester is given) a grade drop.",
     schema: z.object({ ...range, class_id: id.optional(), absence_limit_pct: z.number().min(1).max(100).optional(), behaviour_min: z.number().int().min(1).max(50).optional(), from_semester: z.string().max(40).optional() }),
-    run: async (ctx, i) =>
-      store(ctx, "get_students_at_risk", await data.getStudentsAtRisk(ctx.db, ctx.info.scope, { range: { from: i.from, to: i.to }, classId: i.class_id, absenceLimitPct: i.absence_limit_pct, behaviourMin: i.behaviour_min, fromSemester: i.from_semester })),
+    run: async (ctx, i) => {
+      const asOf = await fresh(ctx, ["attendance", "behaviour", "assessment"], i.to);
+      return store(ctx, "get_students_at_risk", await data.getStudentsAtRisk(ctx.db, ctx.info.scope, { range: { from: i.from, to: i.to }, classId: i.class_id, absenceLimitPct: i.absence_limit_pct, behaviourMin: i.behaviour_min, fromSemester: i.from_semester }), asOf);
+    },
+  }),
+  tool({
+    name: "refresh_data",
+    description:
+      "Fetch the latest data from Bromcom for one or more areas, then run the lookup again. Call it before saying that something is not recorded (no events, no marks, no absence, no cover), when the user says Bromcom has data you did not show, or when asked to check again. A copy taken less than a minute ago is not fetched again. Returns when each area's data was taken from Bromcom.",
+    schema: z.object({ areas: z.array(z.enum(REFRESH_AREAS)).min(1).max(REFRESH_AREAS.length) }),
+    run: async (ctx, i) => {
+      if (!ctx.freshness) return { refreshed: [], note: "Refreshing is not available here; answer from the data as it is." };
+      const states = await Promise.all([...new Set(i.areas)].map((a) => ctx.freshness!.ensure(a, FORCED_MIN_AGE_MS)));
+      const by = (pick: (f: (typeof states)[number]) => boolean) => states.filter(pick).map((f) => AREA_LABELS[f.area]);
+      const refreshed = by((f) => f.refreshed);
+      const failed = by((f) => f.skipped === "failed");
+      const busy = by((f) => f.skipped === "busy");
+      const note = [
+        refreshed.length ? `Fetched ${refreshed.join(", ")} from Bromcom just now. Earlier results of this answer are out of date: run the lookup again.` : "",
+        failed.length ? `Fetching ${failed.join(", ")} from Bromcom failed; the copy from the time shown is used. Tell the user.` : "",
+        busy.length ? `A sync is running right now, so ${busy.join(", ")} could not be refreshed; the copy from the time shown is used. Tell the user.` : "",
+        !refreshed.length && !failed.length && !busy.length ? "Bromcom was fetched less than a minute ago, so the copy is current: what the lookups return is what Bromcom holds as of the time shown." : "",
+      ].filter(Boolean).join(" ");
+      return { data_as_of: Object.fromEntries(states.map((f) => [AREA_LABELS[f.area], describeFreshness(f)])), refreshed, note };
+    },
   }),
   tool({
     name: "run_query",

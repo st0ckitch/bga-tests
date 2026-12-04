@@ -86,6 +86,8 @@ export const bromcomBehaviourEventRecords = rawTable("bromcom_behaviour_event_re
 export const bromcomBehaviourEvents = rawTable("bromcom_behaviour_events");
 export const bromcomBehaviourEventTypes = rawTable("bromcom_behaviour_event_types");
 export const bromcomStudentEventRecordTotals = rawTable("bromcom_student_event_record_totals");
+export const bromcomBehaviourEventCategories = rawTable("bromcom_behaviour_event_categories");
+export const bromcomBehaviourEventGroups = rawTable("bromcom_behaviour_event_groups");
 export const bromcomStudentDetentions = rawTable("bromcom_student_detentions");
 
 // Custom fields (phase 2)

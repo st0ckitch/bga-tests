@@ -31,14 +31,25 @@ export async function POST(req: Request) {
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const emit = (e: ChatEvent) => controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
+      // The reader may have gone (Stop button, closed tab): the turn still finishes and is saved.
+      const emit = (e: ChatEvent) => {
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
+        } catch {
+          /* stream cancelled by the client */
+        }
+      };
       try {
         await runTurn({ db: getDb(), email: user.email, viewAs: user.viewAs, info, question: parsed.data.question, chatId: parsed.data.chatId, today: todayTbilisi(), emit, syncDeps: syncDeps() });
       } catch (e) {
         console.error("[chat] route failed", e);
         emit({ type: "error", message: "Something went wrong. Please try again." });
       } finally {
-        controller.close();
+        try {
+          controller.close();
+        } catch {
+          /* already closed */
+        }
       }
     },
   });

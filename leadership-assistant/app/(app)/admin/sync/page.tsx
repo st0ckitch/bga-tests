@@ -1,0 +1,227 @@
+import { desc, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { getDb } from "@/db";
+import { syncJobs, syncRuns } from "@/db/schema";
+import { requireAdmin } from "@/lib/auth";
+import { freshnessOverview } from "@/lib/bromcom/refresh";
+import { startFullSyncNow } from "@/lib/bromcom/run";
+import { modelTableNames } from "@/lib/bromcom/transform";
+import { Badge } from "@/lib/ui/Badge";
+import { Card } from "@/lib/ui/Card";
+import { ageTone, formatRelativeTbilisi, formatTbilisi, FRESH_HOURS } from "@/lib/ui/format";
+import { IconPlay } from "@/lib/ui/icons";
+import { session } from "@/lib/ui/shell/session";
+import { TopBar } from "@/lib/ui/shell/TopBar";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+async function runFullSync() {
+  "use server";
+  await requireAdmin();
+  await startFullSyncNow();
+  revalidatePath("/admin/sync");
+}
+
+async function modelCounts(db: ReturnType<typeof getDb>) {
+  const names = modelTableNames();
+  const parts = names.map((n) => `select '${n}' as name, count(*)::int as n from school.${n}`).join(" union all ");
+  return (await db.execute(sql.raw(parts))) as unknown as { name: string; n: number }[];
+}
+
+const DOT = { fresh: "bg-emerald-500", ageing: "bg-amber-400", stale: "bg-red-500", never: "bg-gray-300" };
+
+function TimeTile({ label, at, note, now, area }: { label: string; at: Date | null; note: string; now: Date; area: string }) {
+  const tone = ageTone(at, now, FRESH_HOURS[area], area === "full" ? 48 : 24);
+  return (
+    <div className="rounded-xl border border-line bg-white p-4 shadow-card">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[12.5px] font-medium text-muted">{label}</p>
+        <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${DOT[tone]}`} aria-hidden="true" title={tone} />
+      </div>
+      <p className="mt-2 text-[22px] font-semibold leading-none tracking-tight text-ink">{formatRelativeTbilisi(at, now)}</p>
+      <p className="mt-2 line-clamp-2 text-xs leading-snug text-muted">{note}</p>
+    </div>
+  );
+}
+
+function duration(a: Date, b: Date | null): string {
+  if (!b) return "running";
+  const s = Math.round((b.getTime() - a.getTime()) / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+const th = "px-3 py-2 text-left font-medium whitespace-nowrap";
+const td = "px-3 py-2 align-top";
+
+export default async function SyncStatusPage() {
+  const { user } = await session();
+  if (!user.isAdmin) redirect("/");
+  const db = getDb();
+  const now = new Date();
+  const latest = await db.selectDistinctOn([syncRuns.entity]).from(syncRuns).orderBy(syncRuns.entity, desc(syncRuns.startedAt));
+  const recent = await db.select().from(syncRuns).orderBy(desc(syncRuns.startedAt)).limit(30);
+  const [{ calls }] = await db.select({ calls: sql<number>`count(*)::int` }).from(sql`bromcom_call_log`);
+  const jobs = await db.select().from(syncJobs).orderBy(desc(syncJobs.startedAt)).limit(12);
+  const counts = await modelCounts(db);
+  const fresh = await freshnessOverview(db);
+  const running = jobs.some((j) => j.status === "running");
+
+  return (
+    <>
+      <TopBar title="Sync status" subtitle="Copies of Bromcom data: when each was taken and how it went">
+        <form action={runFullSync}>
+          <button
+            type="submit"
+            disabled={running}
+            className="flex h-8 items-center gap-1.5 rounded-md bg-navy-900 px-3 text-xs font-medium text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50"
+            title={running ? "A job is running; wait for it to finish" : "Copy everything from Bromcom now"}
+          >
+            <IconPlay size={13} /> Run full sync now
+          </button>
+        </form>
+      </TopBar>
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+        <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" aria-label="Copies">
+          <TimeTile label="Full sync" at={fresh.full} note="People, classes, timetable; nightly at 03:00" now={now} area="full" />
+          <TimeTile label="Attendance" at={fresh.areas.attendance} note="Every 30 min in school hours" now={now} area="attendance" />
+          <TimeTile label="Behaviour" at={fresh.areas.behaviour} note="Every 2 hours" now={now} area="behaviour" />
+          <TimeTile label="Cover" at={fresh.areas.cover} note="Hourly in school hours" now={now} area="cover" />
+          <TimeTile label="Marks" at={fresh.areas.assessment} note="Every 2 hours" now={now} area="assessment" />
+          <div className="rounded-xl border border-line bg-white p-4 shadow-card">
+            <p className="text-[12.5px] font-medium text-muted">Bromcom API calls</p>
+            <p className="mt-2 text-[22px] font-semibold leading-none tracking-tight text-ink">{calls.toLocaleString("en-GB")}</p>
+            <p className="mt-2 text-xs text-muted">Logged since the start; GET only</p>
+          </div>
+        </section>
+
+        <Card title="Recent jobs" subtitle="One job runs at a time. A full sync runs in the background; reload to see progress." flush>
+          <table className="w-full text-[13px]">
+            <thead className="bg-surface text-muted">
+              <tr>
+                <th className={th}>Job</th>
+                <th className={th}>Status</th>
+                <th className={th}>Started</th>
+                <th className={th}>Finished</th>
+                <th className={th}>Took</th>
+              </tr>
+            </thead>
+            <tbody>
+              {jobs.map((j) => (
+                <tr key={j.id} className="border-t border-line">
+                  <td className={`${td} font-medium text-ink`}>{j.job}</td>
+                  <td className={td}>
+                    <Badge status={j.status} />
+                  </td>
+                  <td className={`${td} whitespace-nowrap`}>{formatTbilisi(j.startedAt)}</td>
+                  <td className={`${td} whitespace-nowrap`}>{j.finishedAt ? formatTbilisi(j.finishedAt) : ""}</td>
+                  <td className={`${td} tabular-nums whitespace-nowrap`}>{duration(j.startedAt, j.finishedAt)}</td>
+                </tr>
+              ))}
+              {!jobs.length && (
+                <tr>
+                  <td colSpan={5} className="px-3 py-6 text-center text-muted">
+                    No scheduled job has run yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </Card>
+
+        <Card title="Latest run per entity" subtitle="The most recent copy of each Bromcom entity" flush>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[13px]">
+              <thead className="bg-surface text-muted">
+                <tr>
+                  <th className={th}>Entity</th>
+                  <th className={th}>Status</th>
+                  <th className={`${th} text-right`}>Rows</th>
+                  <th className={`${th} text-right`}>Deleted</th>
+                  <th className={th}>Key</th>
+                  <th className={th}>Columns</th>
+                  <th className={th}>Finished</th>
+                  <th className={th}>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {latest.map((r) => (
+                  <tr key={r.id} className="border-t border-line">
+                    <td className={`${td} font-medium text-ink`}>{r.entity}</td>
+                    <td className={td}>
+                      <Badge status={r.status} />
+                    </td>
+                    <td className={`${td} text-right tabular-nums`}>{r.rowsFetched.toLocaleString("en-GB")}</td>
+                    <td className={`${td} text-right tabular-nums`}>{r.rowsDeleted.toLocaleString("en-GB")}</td>
+                    <td className={`${td} font-mono text-xs`}>{r.keyFields?.join(" + ") ?? ""}</td>
+                    <td className={td}>
+                      {r.columns?.length ? (
+                        <details>
+                          <summary className="cursor-pointer text-navy-700">{r.columns.length}</summary>
+                          <p className="mt-1 max-w-xs font-mono text-xs break-words text-muted">{r.columns.join(", ")}</p>
+                        </details>
+                      ) : (
+                        ""
+                      )}
+                    </td>
+                    <td className={`${td} whitespace-nowrap`}>{formatTbilisi(r.finishedAt)}</td>
+                    <td className={`${td} max-w-xs text-xs text-muted`}>{r.error ?? r.warning ?? ""}</td>
+                  </tr>
+                ))}
+                {!latest.length && (
+                  <tr>
+                    <td colSpan={8} className="px-3 py-6 text-center text-muted">
+                      No sync has run yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <div className="grid gap-4 lg:grid-cols-[2fr_3fr]">
+          <Card title="Data model" subtitle="Rows in each table the assistant reads">
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
+              {counts.map((c) => (
+                <li key={c.name} className="flex justify-between gap-2 border-b border-line/70 py-1">
+                  <span className="truncate text-muted">{c.name}</span>
+                  <span className="tabular-nums text-ink">{c.n.toLocaleString("en-GB")}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          <Card title="Recent runs" subtitle="The last 30 entity copies" flush>
+            <div className="max-h-[420px] overflow-auto">
+              <table className="w-full text-[13px]">
+                <thead className="sticky top-0 bg-surface text-muted">
+                  <tr>
+                    <th className={th}>Entity</th>
+                    <th className={th}>Mode</th>
+                    <th className={th}>Status</th>
+                    <th className={`${th} text-right`}>Rows</th>
+                    <th className={th}>Started</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recent.map((r) => (
+                    <tr key={r.id} className="border-t border-line">
+                      <td className={`${td} text-ink`}>{r.entity}</td>
+                      <td className={td}>{r.mode}</td>
+                      <td className={td}>
+                        <Badge status={r.status} />
+                      </td>
+                      <td className={`${td} text-right tabular-nums`}>{r.rowsFetched.toLocaleString("en-GB")}</td>
+                      <td className={`${td} whitespace-nowrap`}>{formatTbilisi(r.startedAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      </main>
+    </>
+  );
+}

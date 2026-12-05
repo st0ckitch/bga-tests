@@ -117,15 +117,30 @@ What the tests cover (phase 2 adds the last five):
 | `getStudentProfile`, `getStudentsAtRisk` | combined student summary, rule-based risk flags |
 | `findStudents`, `findStaff`, `findClasses` | name search, Georgian or Latin, fuzzy |
 
-## Chat (phase 3)
+## Chat (phase 3) and the dashboard shell
 
-- The home page is the chat: suggested questions for the user's role, streaming answers, sortable
-  tables, charts and a "How I got this" line under each answer. History and "New chat" at the top.
+- The app is a dashboard (DECISIONS.md D57): a navy sidebar with the navigation (**Assistant**,
+  **Overview**, **Sync status** for admins), the recent chats with **New chat**, and the signed-in
+  user with **Sign out**; a top bar on every page with a **Data as of** menu that shows when each copy
+  of Bromcom was taken (`GET /api/freshness`, reloaded every minute and after each answer); and the
+  page beside it. The open chat is in the URL (`/?chat=<id>`), so reloads, the back button and the
+  sidebar agree; `/?q=<question>` prefills the question box (the Overview tiles use it).
+- **Assistant** (`/`) is the chat: suggested questions for the user's role, streaming answers that
+  show their steps while they run ("Looking up attendance", "Refreshing behaviour from Bromcom"), a
+  **Stop** button, sortable tables with a filter box and **CSV** download, charts with a **Table**
+  view, **Copy answer**, and a "How I got this" footer that leads with the data's as-of time.
+- **Overview** (`/overview`): headline tiles (attendance this week against last week, students late
+  3 or more times, lessons without a register, negative behaviour events, students over the 30%
+  absence limit, cover today), attendance by week this school year, attendance by year group (whole
+  school) or by class (everyone else), and the two attention lists. Every number goes through
+  `lib/data` with the user's scope, and every tile links to the question that gives the detail, so the
+  dashboard and the assistant always agree. Code: `lib/overview/index.ts`; UI in `lib/ui/`.
 - `POST /api/chat` streams newline-delimited JSON events. `lib/ai/chat.ts` runs the tool loop:
   the user's scope is built on the server (`lib/auth/scope.ts`) and passed to every tool; the model
   never sees or sets it. Tools are in `lib/ai/tools.ts`, the rules in `lib/ai/prompt.ts`.
 - Every question goes to `audit_log` with the tools called, row counts, tokens and cost.
-- Admins (and preview mode) can **View as** any teacher to check what they would see.
+- Admins (and preview mode) can **View as** any teacher (top bar of the Assistant page) to check what
+  they would see; an amber bar names who is being viewed as, with **Back to myself**.
 - Settings: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (default `claude-opus-5-5`), `ANTHROPIC_EFFORT`
   (default `medium`), `RATE_LIMIT_PER_HOUR` (60), `DAILY_COST_CAP_USD` (25).
 

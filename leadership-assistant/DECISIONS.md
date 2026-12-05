@@ -450,3 +450,26 @@ names, a category row for one event and signed points for the other, so both pat
 group names are stored for later use, such as naming event types in plain words, but not shown yet.
 The categories appear in the app after the next behaviour sync, which the on-demand refresh of D55
 brings forward to the next behaviour question.
+
+**D57. A dashboard shell and a visual overhaul (5 Dec 2026).** The user asked for a UI that is more
+comfortable to use and looks like a professional dashboard. The app now has a shell: a navy sidebar
+with the navigation (Assistant, Overview, Sync status for admins), the recent chats grouped by day with
+New chat, and the signed-in user with Sign out; a top bar on every page with a "Data as of" menu (one
+line per data area with a freshness dot, reloaded every minute and after each answer, from the new
+`GET /api/freshness`) and, for admins, the View-as control; and the page beside it. On small screens
+the sidebar is a drawer. The open chat lives in the URL (`/?chat=<id>`) so the sidebar, reloads and the
+back button agree; `/?q=<question>` prefills the box. The chat shows its steps while it works (the
+status lines as chips, then a count behind a toggle), has a Stop button (the server still finishes and
+saves the turn; the stream only tolerates a reader that has gone), Copy answer, tables with a filter
+box and CSV download, charts with a Table view and a value label at the end of each line only, and a
+"How I got this" footer that leads with the as-of chips from D55. A new Overview page gives headline
+tiles, two charts and two attention lists; everything goes through `lib/data` with the user's scope,
+and each tile links to the question that gives the detail, so the dashboard and the assistant cannot
+disagree. The Sync status and login pages use the same language. Design choices: system font stack,
+light theme only, tokens in `app/globals.css` (Tailwind 4 `@theme`), inline SVG icons in
+`lib/ui/icons.tsx`, no new dependencies. Chart colours (`#2f5597`, `#f47230`, `#00b894`, `#f2a600`)
+were picked with the dataviz palette checks: lightness, chroma, adjacent colour-vision separation and
+the normal-vision floor pass on white; the lighter slots are under 3:1 contrast, which the Table view
+covers. Not done: dark mode; a live preview of the pending state in screenshots (needs the model); the
+signed-in layout computes the user's scope once per request (`lib/ui/shell/session.ts`) and shares it
+with the page.

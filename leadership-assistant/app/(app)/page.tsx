@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { getDb } from "@/db";
 import { suggestionsFor } from "@/lib/ai/suggestions";
-import { currentUser, VIEW_AS_COOKIE } from "@/lib/auth/current";
+import { currentUser, todayTbilisi, VIEW_AS_COOKIE } from "@/lib/auth/current";
 import { describeScope } from "@/lib/auth/scope";
 import { tbilisiParts } from "@/lib/bromcom/schedule";
 import { accessSummary } from "@/lib/ui/access";
@@ -72,7 +72,7 @@ export default async function HomePage() {
           </div>
         </div>
       )}
-      <ChatApp key={user.viewAs ?? "self"} suggestions={suggestionsFor(info.roles)} greeting={greetingFor(new Date(), first)} access={accessSummary(info)} />
+      <ChatApp key={user.viewAs ?? "self"} suggestions={suggestionsFor(info.roles)} greeting={greetingFor(new Date(), first)} access={accessSummary(info)} today={todayTbilisi()} />
     </>
   );
 }

@@ -25,6 +25,12 @@ const att = (id: number, studentID: number, collectionID: number, calendarID: nu
   markMeaningDescription: null, markSubcode: null,
 });
 
+/** An AM or PM registration mark: the collection is the registration (tutor) group, not a class. */
+const sess = (id: number, studentID: number, collectionID: number, date: string, session: "AM" | "PM", mark: string) => ({
+  ...att(id, studentID, collectionID, session === "AM" ? 9100 : 9101, date, mark),
+  calendarName: session, calendarStartDate: T(date, session === "AM" ? "08:30" : "13:00"), calendarEndDate: T(date, session === "AM" ? "08:45" : "13:15"),
+});
+
 const lesson = (calendarID: number, classID: number, staffID: number, date: string, period: string, start: string, end: string) => ({
   staffID, locationID: 1, locationName: "R12", classID, className: null, periodID: 1, periodName: period,
   periodStartDate: T(date, start), periodEndDate: T(date, end), startDate: D("2026-09-01"), endDate: null, isCover: 0, calendarID,
@@ -92,6 +98,8 @@ export const SANDBOX: Record<string, Record<string, unknown>[]> = {
     { mark: "L", markMeaningName: "Late", physicallyPresent: true, presentKeyMark: false, absentKeyMark: false, unAuthorisedLate: false, startDate: D("2020-01-01") },
     { mark: "N", markMeaningName: "Absent", physicallyPresent: false, presentKeyMark: false, absentKeyMark: true, unAuthorisedLate: false, startDate: D("2020-01-01") },
     { mark: "X", markMeaningName: "Not required", physicallyPresent: false, presentKeyMark: false, absentKeyMark: false, unAuthorisedLate: false, startDate: D("2020-01-01") },
+    { mark: "\\", markMeaningName: "Present (PM)", physicallyPresent: true, presentKeyMark: true, absentKeyMark: false, unAuthorisedLate: false, startDate: D("2020-01-01") },
+    { mark: "O", markMeaningName: "Unauthorised absence", physicallyPresent: false, presentKeyMark: false, absentKeyMark: true, unAuthorisedLate: false, startDate: D("2020-01-01") },
   ],
   Attendances: [
     att(1, 101, 1001, 9001, "2026-11-02", "/"), att(2, 102, 1001, 9001, "2026-11-02", "L"), att(3, 103, 1001, 9001, "2026-11-02", "N"),
@@ -100,10 +108,16 @@ export const SANDBOX: Record<string, Record<string, unknown>[]> = {
     att(10, 101, 1002, 9011, "2026-11-02", "N"), att(11, 102, 1002, 9011, "2026-11-02", "/"),
     att(12, 101, 1002, 9012, "2026-11-03", "X"), att(13, 102, 1002, 9012, "2026-11-03", "/"),
     att(14, 104, 1003, 9021, "2026-11-02", "/"),
-    // A tutor-group registration mark (collection 801 is not a teaching class): must be ignored.
+    // A tutor-group lesson-period mark (collection 801 is not a teaching class): must be ignored.
     att(15, 101, 801, 9100, "2026-11-02", "N"),
     // October: outside the November range.
     att(16, 103, 1001, 8001, "2026-10-30", "N"),
+    // AM/PM registration (session marks, D59): this year for 8A, and last school year when BGA had no lesson registers.
+    sess(21, 101, 801, "2026-11-02", "AM", "/"), sess(22, 101, 801, "2026-11-02", "PM", "\\"),
+    sess(23, 102, 801, "2026-11-02", "AM", "L"), sess(24, 102, 801, "2026-11-02", "PM", "O"),
+    sess(25, 101, 801, "2025-09-08", "AM", "/"), sess(26, 101, 801, "2025-09-08", "PM", "\\"),
+    sess(27, 102, 801, "2025-09-08", "AM", "L"), sess(28, 102, 801, "2025-09-08", "PM", "L"),
+    sess(29, 103, 802, "2025-09-08", "AM", "O"), sess(30, 103, 802, "2025-09-08", "PM", "X"),
   ],
   AssessmentGradeSets: [
     { gradeSetID: 1, gradesetName: "IGCSE grades", createdDate: D("2020-01-01") },

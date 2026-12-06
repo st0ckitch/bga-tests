@@ -239,6 +239,38 @@ describe.skipIf(!hasTestDb)("phase 3 with the fixture school", () => {
       ]);
     });
 
+    it("each chat has a period: sent with the question, stored, told to the model, kept for follow-ups (D58)", async () => {
+      const year2526 = { kind: "year" as const, from: "2025-09-01", to: "2026-08-31" };
+      const requests: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+      const events: ChatEvent[] = [];
+      const first = await runTurn({ db, email: "t@bga.ge", info: slt, question: "Attendance of 8A?", period: year2526, today: "2026-12-02", emit: (e) => events.push(e), stream: scripted([msg([text("A1")], "end_turn")], requests) });
+      expect(events[0]).toEqual({ type: "meta", chatId: first.chatId, period: year2526 });
+      const context = (requests[0].system as { text: string }[])[1].text;
+      expect(context).toMatch(/Selected period: school year 2025\/26, 1 Sept 2025 to 31 Aug 2026 \(2025-09-01 to 2026-08-31\)\. Use these dates for every lookup/);
+      expect(context).toMatch(/Data in the copy: lesson attendance 2026-10-30 to 2026-11-04; AM\/PM session attendance 2025-09-08 to 2026-11-02; behaviour /);
+      const loaded = await loadChat(db, "t@bga.ge", first.chatId);
+      expect(loaded?.chat.period).toEqual(year2526);
+      expect(loaded?.turns[0].period).toEqual(year2526);
+
+      // A follow-up without a period keeps the chat's; one with a new period changes it and the earlier turn says which period it was about.
+      const again: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+      await runTurn({ db, email: "t@bga.ge", info: slt, question: "and by week?", chatId: first.chatId, today: "2026-12-02", emit: () => {}, stream: scripted([msg([text("A2")], "end_turn")], again) });
+      expect((again[0].system as { text: string }[])[1].text).toMatch(/Selected period: school year 2025\/26/);
+      expect(again[0].messages[1]).toEqual({ role: "assistant", content: "A1" });
+      const week = { kind: "week" as const, from: "2026-11-23", to: "2026-11-29" };
+      const changed: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+      await runTurn({ db, email: "t@bga.ge", info: slt, question: "same for this week", chatId: first.chatId, period: week, today: "2026-12-02", emit: () => {}, stream: scripted([msg([text("A3")], "end_turn")], changed) });
+      expect((changed[0].system as { text: string }[])[1].text).toMatch(/Selected period: the week of 23 Nov to 29 Nov 2026 \(2026-11-23 to 2026-11-29\)/);
+      expect(changed[0].messages[1]).toEqual({ role: "assistant", content: "A1\n\n[Selected period at the time: 2025-09-01 to 2026-08-31]" });
+      expect((await loadChat(db, "t@bga.ge", first.chatId))?.chat.period).toEqual(week);
+
+      // A new chat without a period is about this school year.
+      const plain: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+      const second = await runTurn({ db, email: "t@bga.ge", info: slt, question: "Q", today: "2026-12-02", emit: () => {}, stream: scripted([msg([text("A")], "end_turn")], plain) });
+      expect((plain[0].system as { text: string }[])[1].text).toMatch(/Selected period: this school year 2026\/27, 1 Sept 2026 to 31 Aug 2027 \(2026-09-01 to 2027-08-31, so far to today\)/);
+      expect((await loadChat(db, "t@bga.ge", second.chatId))?.chat.period).toEqual({ kind: "year", from: "2026-09-01", to: "2027-08-31" });
+    });
+
     it("chats are private to their owner", async () => {
       const r = await runTurn({ db, email: "owner@bga.ge", info: slt, question: "Q", today: "2026-12-02", emit: () => {}, stream: scripted([msg([text("A")], "end_turn")]) });
       expect(await loadChat(db, "owner@bga.ge", r.chatId)).not.toBeNull();

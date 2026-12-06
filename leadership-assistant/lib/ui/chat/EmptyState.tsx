@@ -13,14 +13,16 @@ function iconFor(q: string) {
 }
 
 /** The first screen of a chat: greeting, what the person can see, and questions to start from. */
-export function EmptyState({ greeting, access, suggestions, onPick }: { greeting: string; access: string; suggestions: string[]; onPick: (q: string) => void }) {
+export function EmptyState({ greeting, access, suggestions, period, onPick }: { greeting: string; access: string; suggestions: string[]; period: string; onPick: (q: string) => void }) {
   return (
     <div className="pt-10 sm:pt-16">
       <h2 className="text-[26px] font-semibold tracking-tight text-ink">{greeting}</h2>
       <p className="mt-1.5 max-w-xl text-[15px] leading-relaxed text-muted">
         Ask about attendance, marks, behaviour, timetables or cover, in English or Georgian. Answers come with a table or chart and say when the data was taken.
       </p>
-      <p className="mt-2 text-xs text-muted">{access}</p>
+      <p className="mt-2 text-xs text-muted">
+        {access} This chat is about <span className="font-medium text-ink">{period}</span>: change the period under the question box, to a week, a date range or a school year from 2022/23.
+      </p>
       <div className="mt-6 grid gap-2 sm:grid-cols-2">
         {suggestions.map((s) => {
           const Icon = iconFor(s);

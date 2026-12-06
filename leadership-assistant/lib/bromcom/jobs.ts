@@ -7,7 +7,7 @@ import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { syncJobs, syncRuns } from "@/db/schema";
 import { refreshUserAccess } from "@/lib/auth/users";
-import { dueJobs, JOBS, type JobDef } from "./schedule";
+import { allJobs, dueJobs, type JobDef } from "./schedule";
 import { ensureSchool } from "./school";
 import { syncEntities, type SyncDeps, type SyncResult } from "./sync";
 import { transform, type TransformResult } from "./transform";
@@ -22,7 +22,7 @@ export interface ClaimedJob {
 }
 
 /** Atomically pick the due jobs and mark them running. Returns [] if another job is still running. */
-export async function claimDueJobs(db: Db, now = new Date(), jobs: JobDef[] = JOBS): Promise<{ claimed: ClaimedJob[]; busy?: string }> {
+export async function claimDueJobs(db: Db, now = new Date(), jobs: JobDef[] = allJobs(now)): Promise<{ claimed: ClaimedJob[]; busy?: string }> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KEY})`);
     const [running] = await tx
@@ -70,7 +70,7 @@ export async function runClaimedJob(deps: SyncDeps, claimed: ClaimedJob, now = n
     const built = new Map<string, TransformResult>();
     const groups = [...new Set(job.entities().map((e) => e.group))];
     for (const group of groups) {
-      const groupResults = await syncEntities(deps, job.entities().filter((e) => e.group === group), { mode: job.mode, since });
+      const groupResults = await syncEntities(deps, job.entities().filter((e) => e.group === group), { mode: job.mode, since, window: job.window });
       results.push(...groupResults);
       const synced = groupResults.filter((r) => r.status === "success").map((r) => r.entity);
       if (synced.length) for (const t of await transform(db, { sources: synced })) if (t.status !== "not_mapped" || !built.has(t.target)) built.set(t.target, t);
@@ -107,8 +107,8 @@ export async function releaseInterruptedJobs(db: Db): Promise<number> {
   return jobs.length;
 }
 
-/** Claim one job right now (admin "Run full sync now"), unless another job is running. */
-export async function claimJobNow(db: Db, job: JobDef, now = new Date()): Promise<{ claimed: ClaimedJob[]; busy?: string }> {
+/** Claim these jobs right now (admin buttons, on-demand refresh), unless another job is running. */
+export async function claimJobsNow(db: Db, jobs: JobDef[], now = new Date()): Promise<{ claimed: ClaimedJob[]; busy?: string }> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KEY})`);
     const [running] = await tx
@@ -117,9 +117,18 @@ export async function claimJobNow(db: Db, job: JobDef, now = new Date()): Promis
       .where(and(eq(syncJobs.status, "running"), gt(syncJobs.startedAt, new Date(now.getTime() - STALE_MS))))
       .limit(1);
     if (running) return { claimed: [], busy: running.job };
-    const [row] = await tx.insert(syncJobs).values({ job: job.name, status: "running", startedAt: now }).returning({ id: syncJobs.id });
-    return { claimed: [{ id: row.id, job }] };
+    const claimed: ClaimedJob[] = [];
+    for (const job of jobs) {
+      const [row] = await tx.insert(syncJobs).values({ job: job.name, status: "running", startedAt: now }).returning({ id: syncJobs.id });
+      claimed.push({ id: row.id, job });
+    }
+    return { claimed };
   });
+}
+
+/** Claim one job right now (admin "Run full sync now"), unless another job is running. */
+export function claimJobNow(db: Db, job: JobDef, now = new Date()): Promise<{ claimed: ClaimedJob[]; busy?: string }> {
+  return claimJobsNow(db, [job], now);
 }
 
 /** One line per job for the server log (Railway logs), without any row data. */
@@ -134,13 +143,13 @@ export function summarize(o: JobOutcome): string {
  * previous school's data and history, so the full sync is due at the very next tick instead of
  * waiting for tomorrow's nightly run.
  */
-export async function claimTick(deps: SyncDeps, now = new Date(), jobs: JobDef[] = JOBS) {
+export async function claimTick(deps: SyncDeps, now = new Date(), jobs: JobDef[] = allJobs(now)) {
   await ensureSchool(deps.db, deps.clientFactory(() => {}).schoolId);
   return claimDueJobs(deps.db, now, jobs);
 }
 
 /** Claim and run every due job, one after another. */
-export async function runTick(deps: SyncDeps, now = new Date(), jobs: JobDef[] = JOBS) {
+export async function runTick(deps: SyncDeps, now = new Date(), jobs: JobDef[] = allJobs(now)) {
   const { claimed, busy } = await claimTick(deps, now, jobs);
   const outcomes: JobOutcome[] = [];
   for (const c of claimed) outcomes.push(await runClaimedJob(deps, c, now));

@@ -29,6 +29,16 @@ const day = (col: string) => `sql:left(${t(col)}, 10)`;
 const current = (col = "endDate") => `(${t(col)} is null or left(d.data->>'${col}', 10) >= to_char(current_date, 'YYYY-MM-DD'))`;
 const truthy = (expr: string) => `lower(coalesce(${expr}, '')) in ('true', 'yes', 'y', '1')`;
 
+/** The Marks list entry for a row's mark (the one in force), so meanings come from Bromcom's own list. */
+const MARK_JOIN = `left join lateral (select m.data from bromcom_marks m where m.data->>'mark' = d.data->>'mark' order by (m.data->>'endDate') is null desc, m.data->>'startDate' desc limit 1) mk on true`;
+/** (verify) present | late | absent | other, from the Marks list's flags and names, not from the mark letter. */
+const MARK_CASE = `sql:case
+          when d.data->>'mark' is null or d.data->>'mark' = '' then 'other'
+          when lower(coalesce(mk.data->>'markMeaningName', '')) like '%late%' or lower(coalesce(mk.data->>'markName', '')) like '%late%' or ${truthy("mk.data->>'unAuthorisedLate'")} then 'late'
+          when ${truthy("mk.data->>'absentKeyMark'")} or lower(coalesce(mk.data->>'markMeaningName', '')) like '%absen%' then 'absent'
+          when ${truthy("mk.data->>'physicallyPresent'")} or ${truthy("mk.data->>'presentKeyMark'")} then 'present'
+          else 'other' end`;
+
 export const MAPPINGS: TableMapping[] = [
   // ---- People and structure ----
   {
@@ -158,11 +168,11 @@ export const MAPPINGS: TableMapping[] = [
     },
   },
 
-  // ---- Attendance (lesson marks only) ----
+  // ---- Attendance: lesson marks, and AM/PM session marks ----
   {
     target: "attendance_marks",
     source: "Attendances",
-    join: `left join lateral (select m.data from bromcom_marks m where m.data->>'mark' = d.data->>'mark' order by (m.data->>'endDate') is null desc, m.data->>'startDate' desc limit 1) mk on true`,
+    join: MARK_JOIN,
     columns: {
       id: "attendanceID",
       student_id: "studentID",
@@ -170,18 +180,29 @@ export const MAPPINGS: TableMapping[] = [
       lesson_id: `sql:concat(d.data->>'calendarID', '-', d.data->>'collectionID')`,
       lesson_date: day("calendarStartDate"),
       period: "calendarName",
-      // (verify) Meaning comes from Bromcom's Marks list, not from the mark letter.
-      mark: `sql:case
-          when d.data->>'mark' is null or d.data->>'mark' = '' then 'other'
-          when lower(coalesce(mk.data->>'markMeaningName', '')) like '%late%' or lower(coalesce(mk.data->>'markName', '')) like '%late%' or ${truthy("mk.data->>'unAuthorisedLate'")} then 'late'
-          when ${truthy("mk.data->>'absentKeyMark'")} or lower(coalesce(mk.data->>'markMeaningName', '')) like '%absen%' then 'absent'
-          when ${truthy("mk.data->>'physicallyPresent'")} or ${truthy("mk.data->>'presentKeyMark'")} then 'present'
-          else 'other' end`,
+      mark: MARK_CASE,
       code: "mark",
       reason: `sql:coalesce(${t("markSubcode")}, ${t("markMeaningDescription")})`,
     },
     // Lesson registers only: the collection must be a teaching class, not a tutor group.
     where: `exists (select 1 from school.classes c where c.id = d.data->>'collectionID')`,
+  },
+  {
+    // The AM and PM registration of each school day (D59). BGA has these from 2025/26; lesson marks from 2026/27.
+    target: "session_marks",
+    source: "Attendances",
+    join: MARK_JOIN,
+    columns: {
+      id: "attendanceID",
+      student_id: "studentID",
+      group_id: "collectionID",
+      session_date: day("calendarStartDate"),
+      session: `sql:upper(${t("calendarName")})`,
+      mark: MARK_CASE,
+      code: "mark",
+      reason: `sql:coalesce(${t("markSubcode")}, ${t("markMeaningDescription")})`,
+    },
+    where: `upper(coalesce(d.data->>'calendarName', '')) in ('AM', 'PM')`,
   },
 
   // ---- Assessment ----

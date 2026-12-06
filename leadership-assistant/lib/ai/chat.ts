@@ -16,13 +16,15 @@ import { auditLog, chats, chatTurns } from "@/db/schema";
 import type { ScopeInfo } from "@/lib/auth/scope";
 import { tbilisiInstant } from "@/lib/bromcom/schedule";
 import type { SyncDeps } from "@/lib/bromcom/sync";
+import { coverageLine, dataCoverage } from "@/lib/data/coverage";
 import { costUsd, type Usage } from "./cost";
 import { freshnessLine, TurnFreshness } from "./freshness";
+import { defaultPeriod, periodContext, samePeriod, type Period } from "./period";
 import { RULES, userContext } from "./prompt";
 import { DATA_TOOLS, executeTool, flatColumns, TOOL_DEFINITIONS, type DisplayItem, type StoredResult, type ToolContext } from "./tools";
 
 export type ChatEvent =
-  | { type: "meta"; chatId: string }
+  | { type: "meta"; chatId: string; period: Period }
   | { type: "status"; text: string }
   | { type: "text"; delta: string }
   | { type: "display"; item: DisplayItem }
@@ -43,6 +45,8 @@ export interface TurnInput {
   info: ScopeInfo;
   question: string;
   chatId?: string | null;
+  /** The period the chat is about (DECISIONS.md D58). Absent: the chat's own, or the current school year for a new chat. */
+  period?: Period | null;
   today: string;
   emit: (e: ChatEvent) => void;
   stream?: StreamFn;
@@ -102,24 +106,38 @@ export async function checkLimits(db: Db, email: string, now = new Date()): Prom
   return null;
 }
 
-async function loadOrCreateChat(db: Db, email: string, chatId: string | null | undefined, question: string) {
+type Chat = typeof chats.$inferSelect & { period: Period };
+
+/**
+ * The chat this question belongs to, with its period: a new chat takes the period sent (or this
+ * school year); an existing chat keeps its own unless the question comes with a different one.
+ */
+async function loadOrCreateChat(db: Db, email: string, chatId: string | null | undefined, question: string, period: Period | null | undefined, today: string): Promise<Chat> {
   if (chatId) {
     const [c] = await db.select().from(chats).where(and(eq(chats.id, chatId), eq(chats.ownerEmail, email)));
-    if (c) return c;
+    if (c) {
+      if (period && !samePeriod(period, c.period)) {
+        await db.update(chats).set({ period }).where(eq(chats.id, c.id));
+        return { ...c, period };
+      }
+      return { ...c, period: c.period ?? period ?? defaultPeriod(today) };
+    }
   }
   const [c] = await db
     .insert(chats)
-    .values({ ownerEmail: email, title: question.replace(/\s+/g, " ").slice(0, 80) })
+    .values({ ownerEmail: email, title: question.replace(/\s+/g, " ").slice(0, 80), period: period ?? defaultPeriod(today) })
     .returning();
-  return c;
+  return c as Chat;
 }
 
-async function history(db: Db, chatId: string): Promise<Anthropic.Beta.BetaMessageParam[]> {
+/** Earlier turns as plain text. A turn asked under another period says so, so its figures are not mistaken for the current period's. */
+async function history(db: Db, chatId: string, period: Period): Promise<Anthropic.Beta.BetaMessageParam[]> {
   const turns = await db.select().from(chatTurns).where(eq(chatTurns.chatId, chatId)).orderBy(desc(chatTurns.id)).limit(HISTORY_TURNS);
   const out: Anthropic.Beta.BetaMessageParam[] = [];
   for (const t of turns.reverse()) {
     out.push({ role: "user", content: t.question });
-    const note = t.dataNote ? `\n\n[${t.dataNote}]` : "";
+    const notes = [...(t.period && !samePeriod(t.period, period) ? [`Selected period at the time: ${t.period.from} to ${t.period.to}`] : []), ...(t.dataNote ? [t.dataNote] : [])];
+    const note = notes.length ? `\n\n[${notes.join("; ")}]` : "";
     out.push({ role: "assistant", content: `${t.answer || "(no answer)"}${note}` });
   }
   return out;
@@ -259,15 +277,16 @@ export async function runTurn(input: TurnInput): Promise<{ chatId: string; turnI
     return { chatId: input.chatId ?? "", turnId: null, answer: "" };
   }
 
-  const chat = await loadOrCreateChat(db, email, input.chatId, question);
-  emit({ type: "meta", chatId: chat.id });
+  const chat = await loadOrCreateChat(db, email, input.chatId, question, input.period, input.today);
+  const period = chat.period;
+  emit({ type: "meta", chatId: chat.id, period });
 
-  const messages: Anthropic.Beta.BetaMessageParam[] = [...(await history(db, chat.id)), { role: "user", content: question }];
+  const messages: Anthropic.Beta.BetaMessageParam[] = [...(await history(db, chat.id, period)), { role: "user", content: question }];
   const freshness = new TurnFreshness(db, input.syncDeps ?? null, (text) => emit({ type: "status", text }), () => input.now ?? new Date());
   const ctx: ToolContext = { db, info, today: input.today, results: [], display: [], freshness };
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
     { type: "text", text: RULES, cache_control: { type: "ephemeral" } },
-    { type: "text", text: userContext(info, input.today, email, await freshnessLine(db)) },
+    { type: "text", text: userContext(info, input.today, email, { period: periodContext(period, input.today), coverage: coverageLine(await dataCoverage(db)), freshness: await freshnessLine(db) }) },
   ];
 
   let answer = "";
@@ -346,7 +365,7 @@ export async function runTurn(input: TurnInput): Promise<{ chatId: string; turnI
       : "";
     const [turn] = await db
       .insert(chatTurns)
-      .values({ chatId: chat.id, question, answer: answer.trim(), display: [...ctx.display, ...(how.length ? [{ type: "how", lines: how }] : [])], dataNote })
+      .values({ chatId: chat.id, question, answer: answer.trim(), display: [...ctx.display, ...(how.length ? [{ type: "how", lines: how }] : [])], dataNote, period })
       .returning({ id: chatTurns.id });
     await db.update(chats).set({ updatedAt: new Date() }).where(eq(chats.id, chat.id));
     await audit(outcome, chat.id, undefined, servedModel);
@@ -367,7 +386,7 @@ export async function runTurn(input: TurnInput): Promise<{ chatId: string; turnI
 }
 
 export async function listChats(db: Db, email: string) {
-  return db.select({ id: chats.id, title: chats.title, updatedAt: chats.updatedAt }).from(chats).where(eq(chats.ownerEmail, email)).orderBy(desc(chats.updatedAt)).limit(30);
+  return db.select({ id: chats.id, title: chats.title, period: chats.period, updatedAt: chats.updatedAt }).from(chats).where(eq(chats.ownerEmail, email)).orderBy(desc(chats.updatedAt)).limit(30);
 }
 
 export async function loadChat(db: Db, email: string, chatId: string) {

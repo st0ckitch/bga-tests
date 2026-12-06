@@ -48,7 +48,7 @@ describe.skipIf(!hasTestDb)("phase 2 data pipeline on a fixture school", () => {
       const rows = Object.fromEntries(built.map((b) => [b.target, b.rows]));
       expect(rows).toMatchObject({
         students: 6, staff: 4, year_groups: 2, tutor_groups: 3, subjects: 2, classes: 3, class_teachers: 3, class_students: 7,
-        lessons: 8, attendance_marks: 15, grade_sets: 2, grade_set_grades: 17, assessments: 4, results: 7, result_comments: 1,
+        lessons: 8, attendance_marks: 15, session_marks: 10, grade_sets: 2, grade_set_grades: 17, assessments: 4, results: 7, result_comments: 1,
         behaviour_events: 5, cover_lessons: 1, staff_absences: 1,
       });
     });
@@ -119,6 +119,64 @@ describe.skipIf(!hasTestDb)("phase 2 data pipeline on a fixture school", () => {
       ]);
       const withOct = await data.getAbsenceLimit(db, FULL_SCOPE, { range: { from: "2026-10-01", to: "2026-11-30" }, classId: "1001" });
       expect(withOct.rows).toEqual([expect.objectContaining({ studentId: "103", lessons: 4, absent: 3, absencePct: 75 })]);
+    });
+  });
+
+  describe("sample case 1b: AM/PM session marks (D59)", () => {
+    const LAST_YEAR = { from: "2025-09-01", to: "2026-08-31" };
+
+    it("session marks are the AM/PM rows only, with meanings from Bromcom's list", async () => {
+      const rows = (await db.execute(sql`select session, code, mark, count(*)::int as n from school.session_marks group by 1, 2, 3 order by 1, 2`)) as unknown as { session: string; code: string; mark: string; n: number }[];
+      expect(rows).toEqual([
+        { session: "AM", code: "/", mark: "present", n: 2 },
+        { session: "AM", code: "L", mark: "late", n: 2 },
+        { session: "AM", code: "O", mark: "absent", n: 1 },
+        { session: "PM", code: "L", mark: "late", n: 1 },
+        { session: "PM", code: "O", mark: "absent", n: 1 },
+        { session: "PM", code: "X", mark: "other", n: 1 },
+        { session: "PM", code: "\\", mark: "present", n: 2 },
+      ]);
+      // Lesson marks are untouched by them.
+      const [{ n }] = (await db.execute(sql`select count(*)::int as n from school.attendance_marks where period in ('AM', 'PM')`)) as unknown as { n: number }[];
+      expect(n).toBe(0);
+    });
+
+    it("last school year: 5 counted sessions, 60% attendance, late students, by day", async () => {
+      const total = await data.getSessionAttendance(db, FULL_SCOPE, { range: LAST_YEAR });
+      expect(total.rows).toEqual([{ key: null, label: "All", sessions: 5, present: 2, late: 2, absent: 1, attendancePct: 80, absencePct: 20 }]);
+      expect(total.meta).toMatchObject({ source: ["school.session_marks"], filters: { level: "session", groupBy: "total" }, note: expect.stringMatching(/AM\/PM registration/) });
+      const byStudent = await data.getSessionAttendance(db, FULL_SCOPE, { range: LAST_YEAR, groupBy: "student" });
+      expect(byStudent.rows.map((r) => [r.label, r.sessions, r.attendancePct])).toEqual([
+        ["Ana Lomidze", 1, 0],
+        ["Giorgi Kapanadze", 2, 100],
+        ["Nino Beridze", 2, 100],
+      ]);
+      const late = await data.getSessionLateStudents(db, FULL_SCOPE, { range: LAST_YEAR, minLates: 2 });
+      expect(late.rows).toEqual([{ studentId: "102", studentName: "Giorgi Kapanadze", lates: 2 }]);
+      const byDay = await data.getSessionAttendance(db, FULL_SCOPE, { range: { from: "2025-09-01", to: "2026-11-30" }, groupBy: "day" });
+      expect(byDay.rows.map((r) => [r.key, r.sessions])).toEqual([
+        ["2025-09-08", 5],
+        ["2026-11-02", 4],
+      ]);
+    });
+
+    it("follow the student: a tutor sees the tutor group, a subject teacher nothing", async () => {
+      const tutor = await data.getSessionAttendance(db, TUTOR_8A, { range: LAST_YEAR, groupBy: "student" });
+      expect(tutor.rows.map((r) => r.label)).toEqual(["Giorgi Kapanadze", "Nino Beridze"]);
+      const tamar = await data.getSessionAttendance(db, TAMAR, { range: LAST_YEAR, groupBy: "student" });
+      expect(tamar.rows).toEqual([]);
+      await expect(data.getSessionAttendance(db, TAMAR, { range: LAST_YEAR, studentId: "101" })).rejects.toBeInstanceOf(NoAccessError);
+      await expect(data.getSessionAttendance(db, TUTOR_8A, { range: LAST_YEAR, studentId: "103" })).rejects.toBeInstanceOf(NoAccessError);
+    });
+
+    it("the copy's coverage says which dates each area holds", async () => {
+      const c = await data.dataCoverage(db);
+      expect(c.lesson).toEqual({ from: "2026-10-30", to: "2026-11-04" });
+      expect(c.session).toEqual({ from: "2025-09-08", to: "2026-11-02" });
+      expect(c.results).toEqual({ from: "2026-11-20", to: "2026-11-20" });
+      expect(data.covers(c.session, "2024-09-01", "2025-08-31")).toBe(false);
+      expect(data.covers(c.session, "2025-09-01", "2026-08-31")).toBe(true);
+      expect(data.coverageLine(c)).toMatch(/^Data in the copy: lesson attendance 2026-10-30 to 2026-11-04; AM\/PM session attendance 2025-09-08 to 2026-11-02; behaviour /);
     });
   });
 

@@ -5,12 +5,15 @@ import { getDb } from "@/db";
 import { syncJobs, syncRuns } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { freshnessOverview } from "@/lib/bromcom/refresh";
-import { startFullSyncNow } from "@/lib/bromcom/run";
+import { startFullSyncNow, startHistoryLoadNow } from "@/lib/bromcom/run";
+import { historyJobs, historyJobYear } from "@/lib/bromcom/schedule";
 import { modelTableNames } from "@/lib/bromcom/transform";
+import { COVERAGE_LABELS, dataCoverage, type Coverage } from "@/lib/data/coverage";
+import { describeDays } from "@/lib/ai/period";
 import { Badge } from "@/lib/ui/Badge";
 import { Card } from "@/lib/ui/Card";
 import { ageTone, formatRelativeTbilisi, formatTbilisi, FRESH_HOURS } from "@/lib/ui/format";
-import { IconPlay } from "@/lib/ui/icons";
+import { IconHistory, IconPlay } from "@/lib/ui/icons";
 import { session } from "@/lib/ui/shell/session";
 import { TopBar } from "@/lib/ui/shell/TopBar";
 
@@ -22,6 +25,34 @@ async function runFullSync() {
   await requireAdmin();
   await startFullSyncNow();
   revalidatePath("/admin/sync");
+}
+
+async function loadPastYears() {
+  "use server";
+  await requireAdmin();
+  await startHistoryLoadNow();
+  revalidatePath("/admin/sync");
+}
+
+interface JobRow {
+  job: string;
+  status: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  detail: Record<string, unknown> | null;
+}
+
+/** Rows loaded per entity from a job's detail, e.g. "Attendances 181,204; StaffCovers 0". */
+function jobRows(j: JobRow | undefined): string {
+  const results = (j?.detail?.results ?? []) as { entity: string; status: string; rows: number; note?: string }[];
+  if (!results.length) return "";
+  return results.map((r) => `${r.entity} ${r.status === "success" ? r.rows.toLocaleString("en-GB") : r.status}`).join("; ");
+}
+
+function coverageText(c: Coverage): string {
+  return (Object.keys(COVERAGE_LABELS) as (keyof Coverage)[])
+    .map((a) => `${COVERAGE_LABELS[a]}: ${c[a] ? describeDays(c[a]!.from, c[a]!.to) : "none"}`)
+    .join(" · ");
 }
 
 async function modelCounts(db: ReturnType<typeof getDb>) {
@@ -67,6 +98,13 @@ export default async function SyncStatusPage() {
   const counts = await modelCounts(db);
   const fresh = await freshnessOverview(db);
   const running = jobs.some((j) => j.status === "running");
+  const coverage = await dataCoverage(db);
+  // The latest run of each past year's history load (D58).
+  const history = historyJobs(now);
+  const historyRuns = history.length
+    ? await db.selectDistinctOn([syncJobs.job]).from(syncJobs).where(sql`${syncJobs.job} like 'history-%'`).orderBy(syncJobs.job, desc(syncJobs.startedAt))
+    : [];
+  const runOf = (name: string) => historyRuns.find((r) => r.job === name) as JobRow | undefined;
 
   return (
     <>
@@ -128,6 +166,49 @@ export default async function SyncStatusPage() {
               )}
             </tbody>
           </table>
+        </Card>
+
+        <Card
+          title="Past school years"
+          subtitle="Attendance and cover for each year the period picker offers, loaded once from Bromcom; the nightly sync keeps only the current year fresh"
+          flush
+          action={
+            <form action={loadPastYears}>
+              <button
+                type="submit"
+                disabled={running}
+                className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-white px-2.5 text-xs font-medium text-ink transition hover:border-navy-300 disabled:cursor-not-allowed disabled:opacity-50"
+                title={running ? "A job is running; wait for it to finish" : "Read every past school year from Bromcom again"}
+              >
+                <IconHistory size={13} /> Load past years now
+              </button>
+            </form>
+          }
+        >
+          <table className="w-full text-[13px]">
+            <thead className="bg-surface text-muted">
+              <tr>
+                <th className={th}>School year</th>
+                <th className={th}>Status</th>
+                <th className={th}>Rows from Bromcom</th>
+                <th className={th}>Finished</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((h) => {
+                const run = runOf(h.name);
+                return (
+                  <tr key={h.name} className="border-t border-line">
+                    <td className={`${td} font-medium text-ink`}>{historyJobYear(h.name)}</td>
+                    <td className={td}>{run ? <Badge status={run.status} /> : <Badge status="neutral">not loaded yet</Badge>}</td>
+                    <td className={`${td} text-xs text-muted`}>{jobRows(run) || (run ? "" : "Loads on the next tick, one year at a time")}</td>
+                    <td className={`${td} whitespace-nowrap`}>{run?.finishedAt ? formatTbilisi(run.finishedAt) : ""}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="border-t border-line px-3 py-2 text-xs text-muted">Dates in the copy: {coverageText(coverage)}.</p>
         </Card>
 
         <Card title="Latest run per entity" subtitle="The most recent copy of each Bromcom entity" flush>

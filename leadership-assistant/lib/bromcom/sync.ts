@@ -44,6 +44,8 @@ export interface SyncOptions {
   since?: Date;
   /** Explicit entityFilter (overrides the incremental filter). */
   filter?: string;
+  /** Read exactly this date window (the history load of a past school year, D58); needs the entity's fullWindow column. */
+  window?: { from: string; to: string };
 }
 
 /**
@@ -55,6 +57,10 @@ export type ReadPlan = { mode: SyncMode; filter?: string; window?: { column: str
 export function planEntityRead(def: EntityDef, opts: SyncOptions): ReadPlan {
   const mode = opts.mode ?? "full";
   if (opts.filter) return { mode, filter: opts.filter };
+  if (opts.window) {
+    if (!def.fullWindow) return { skip: `${def.entity} has no date column to read a past period by; left as it is` };
+    return { mode: "full", filter: windowFilter(def.fullWindow.column, opts.window), window: { column: def.fullWindow.column, ...opts.window } };
+  }
   if (mode === "full" && def.fullWindow) {
     const win = windowFor(def.fullWindow, opts.now ?? new Date());
     return { mode, filter: windowFilter(def.fullWindow.column, win), window: { column: def.fullWindow.column, ...win } };

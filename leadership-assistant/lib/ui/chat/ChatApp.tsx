@@ -2,13 +2,15 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { IconCheck, IconCopy } from "../icons";
+import { defaultPeriod, periodLabel, samePeriod, type Period } from "@/lib/ai/period";
+import { IconCalendar, IconCheck, IconCopy } from "../icons";
 import { Composer } from "./Composer";
 import { DataChart } from "./DataChart";
 import { DataTable } from "./DataTable";
 import { EmptyState } from "./EmptyState";
 import { HowFooter } from "./HowFooter";
 import { Markdown } from "./Markdown";
+import { PeriodPicker } from "./PeriodPicker";
 import { Steps } from "./Steps";
 
 type Display =
@@ -23,6 +25,8 @@ interface Turn {
   display: Display[];
   /** Status lines seen while the answer was being made ("Looking up attendance"). */
   steps: string[];
+  /** The chat's period when the question was asked. */
+  period: Period | null;
   status?: string;
   error?: string;
   pending?: boolean;
@@ -33,11 +37,14 @@ interface Props {
   suggestions: string[];
   greeting: string;
   access: string;
+  /** Today's date in Tbilisi (yyyy-mm-dd), for the period picker. */
+  today: string;
 }
 
 /**
  * The chat. The URL carries the open chat (/?chat=<id>) so the sidebar, the back button and reloads
- * all agree; /?q=<question> prefills the box (used by the Overview tiles).
+ * all agree; /?q=<question> prefills the box (used by the Overview tiles). Each chat has a period
+ * (DECISIONS.md D58) chosen in the question box and sent with every question.
  */
 export function ChatApp(props: Props) {
   return (
@@ -47,13 +54,14 @@ export function ChatApp(props: Props) {
   );
 }
 
-function Chat({ suggestions, greeting, access }: Props) {
+function Chat({ suggestions, greeting, access, today }: Props) {
   const params = useSearchParams();
   const chatParam = params.get("chat");
   const prefill = params.get("q");
 
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState(prefill ?? "");
+  const [period, setPeriod] = useState<Period>(() => defaultPeriod(today));
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const chatIdRef = useRef<string | null>(null);
@@ -73,8 +81,9 @@ function Chat({ suggestions, greeting, access }: Props) {
     abortRef.current?.abort();
     chatIdRef.current = null;
     setTurns([]);
+    setPeriod(defaultPeriod(today));
     setBusy(false);
-  }, []);
+  }, [today]);
 
   // Keep the chat in step with the URL: open the chat it names, or start afresh when it names none.
   useEffect(() => {
@@ -94,12 +103,13 @@ function Chat({ suggestions, greeting, access }: Props) {
           window.history.replaceState(null, "", "/");
           return;
         }
-        const data = (await res.json()) as { turns: { question: string; answer: string; display: Display[] }[] };
+        const data = (await res.json()) as { chat: { period: Period | null }; turns: { question: string; answer: string; display: Display[]; period: Period | null }[] };
         if (cancelled) return;
         abortRef.current?.abort();
         chatIdRef.current = chatParam;
         seq.current = data.turns.length;
-        setTurns(data.turns.map((t, i) => ({ id: i, question: t.question, answer: t.answer, display: t.display, steps: [] })));
+        setPeriod(data.chat.period ?? defaultPeriod(today));
+        setTurns(data.turns.map((t, i) => ({ id: i, question: t.question, answer: t.answer, display: t.display, period: t.period, steps: [] })));
       } catch {
         if (!cancelled) reset();
       } finally {
@@ -109,7 +119,7 @@ function Chat({ suggestions, greeting, access }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [chatParam, reset]);
+  }, [chatParam, reset, today]);
 
   // Follow new content only while the reader is near the bottom.
   useEffect(() => {
@@ -133,12 +143,12 @@ function Chat({ suggestions, greeting, access }: Props) {
     const controller = new AbortController();
     abortRef.current = controller;
     const update = (fn: (t: Turn) => Turn) => setTurns((ts) => ts.map((t) => (t.id === id ? fn(t) : t)));
-    setTurns((ts) => [...ts, { id, question: q, answer: "", display: [], steps: [], pending: true, status: "Thinking" }]);
+    setTurns((ts) => [...ts, { id, question: q, answer: "", display: [], steps: [], period, pending: true, status: "Thinking" }]);
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q, chatId: chatIdRef.current }),
+        body: JSON.stringify({ question: q, chatId: chatIdRef.current, period }),
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
@@ -164,6 +174,7 @@ function Chat({ suggestions, greeting, access }: Props) {
               chatIdRef.current = e.chatId;
               window.history.replaceState(null, "", `/?chat=${e.chatId}`);
             }
+            if (e.period) setPeriod((p) => (samePeriod(p, e.period) ? p : e.period));
           } else if (e.type === "status") update((t) => ({ ...t, status: e.text, steps: t.steps.includes(e.text) ? t.steps : [...t.steps, e.text] }));
           else if (e.type === "text") update((t) => ({ ...t, answer: t.answer + e.delta, status: undefined }));
           else if (e.type === "display") update((t) => ({ ...t, display: [...t.display, e.item] }));
@@ -187,18 +198,18 @@ function Chat({ suggestions, greeting, access }: Props) {
     <div className="mx-auto flex min-h-[calc(100dvh-56px)] w-full max-w-[880px] flex-col px-4 sm:px-6">
       <div className="flex-1 pb-6">
         {loading && <p className="pt-16 text-center text-sm text-muted">Opening chat…</p>}
-        {!loading && turns.length === 0 && <EmptyState greeting={greeting} access={access} suggestions={suggestions} onPick={ask} />}
-        {turns.map((t) => (
-          <TurnView key={t.id} turn={t} />
+        {!loading && turns.length === 0 && <EmptyState greeting={greeting} access={access} suggestions={suggestions} period={periodLabel(period, today)} onPick={ask} />}
+        {turns.map((t, i) => (
+          <TurnView key={t.id} turn={t} periodChange={t.period && (i === 0 ? !samePeriod(t.period, defaultPeriod(today)) : !samePeriod(t.period, turns[i - 1].period)) ? periodLabel(t.period, today) : null} />
         ))}
         <div ref={bottom} />
       </div>
-      <Composer value={input} onChange={setInput} onSend={() => ask(input)} onStop={() => abortRef.current?.abort()} busy={busy} autoFocus={!!prefill} />
+      <Composer value={input} onChange={setInput} onSend={() => ask(input)} onStop={() => abortRef.current?.abort()} busy={busy} autoFocus={!!prefill} tools={<PeriodPicker value={period} onChange={setPeriod} today={today} disabled={busy} />} />
     </div>
   );
 }
 
-function TurnView({ turn: t }: { turn: Turn }) {
+function TurnView({ turn: t, periodChange }: { turn: Turn; periodChange: string | null }) {
   const [copied, setCopied] = useState(false);
   const how = t.display.find((d): d is Extract<Display, { type: "how" }> => d.type === "how");
   const hasBody = !!(t.answer || t.display.length || t.error || t.stopped || !t.pending);
@@ -215,6 +226,11 @@ function TurnView({ turn: t }: { turn: Turn }) {
 
   return (
     <article className="mt-6 animate-fade-up">
+      {periodChange && (
+        <p className="mb-3 flex items-center justify-center gap-1.5 text-[11.5px] text-muted">
+          <IconCalendar size={12} /> Period: {periodChange}
+        </p>
+      )}
       <div className="flex justify-end">
         <div className="max-w-[85%] rounded-2xl rounded-br-md bg-navy-900 px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-white shadow-card">{t.question}</div>
       </div>

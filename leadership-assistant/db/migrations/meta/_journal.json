@@ -57,6 +57,13 @@
       "when": 1796385747724,
       "tag": "0007_behaviour_categories_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796543991678,
+      "tag": "0008_period_and_session_marks",
+      "breakpoints": true
     }
   ]
 }

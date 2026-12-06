@@ -3,8 +3,8 @@ import { refreshUserAccess } from "@/lib/auth/users";
 import { BromcomClient, type CallLogger } from "./client";
 import { loadBromcomConfig } from "./config";
 import { findEntity, type SyncGroup } from "./entities";
-import { claimJobNow, claimTick, runClaimedJob, summarize, type ClaimedJob } from "./jobs";
-import { JOBS } from "./schedule";
+import { claimJobNow, claimJobsNow, claimTick, runClaimedJob, summarize, type ClaimedJob } from "./jobs";
+import { historyJobs, JOBS } from "./schedule";
 import { ensureSchool } from "./school";
 import { syncEntity, syncGroup, type SyncDeps, type SyncMode, type SyncResult } from "./sync";
 import { transform, type TransformResult } from "./transform";
@@ -56,6 +56,15 @@ export async function startFullSyncNow(): Promise<{ started: string[]; busy?: st
   const nightly = JOBS.find((j) => j.name === "nightly-full")!;
   const { claimed, busy } = await claimJobNow(deps.db, { ...nightly, name: "manual-full" });
   runInBackground(deps, claimed, new Date());
+  return { started: claimed.map((c) => c.job.name), busy };
+}
+
+/** Admin button: load every past school year (again) now, one after another, in the background. */
+export async function startHistoryLoadNow(): Promise<{ started: string[]; busy?: string }> {
+  const deps = productionDeps();
+  const now = new Date();
+  const { claimed, busy } = await claimJobsNow(deps.db, historyJobs(now), now);
+  runInBackground(deps, claimed, now);
   return { started: claimed.map((c) => c.job.name), busy };
 }
 

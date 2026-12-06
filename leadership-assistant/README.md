@@ -135,6 +135,17 @@ What the tests cover (phase 2 adds the last five):
   school) or by class (everyone else), and the two attention lists. Every number goes through
   `lib/data` with the user's scope, and every tile links to the question that gives the detail, so the
   dashboard and the assistant always agree. Code: `lib/overview/index.ts`; UI in `lib/ui/`.
+- **Period** (DECISIONS.md D58): every chat is about a period, chosen with the pill under the
+  question box: one week (Monday to Sunday), a date range, or a school year from 2022/23 to the
+  current one, which is the default. The period goes with every question, is stored on the chat and
+  on each turn, and reaches the model as the default date range; a question that names its own dates
+  wins. The picker and the model both know what the copy holds (`GET /api/coverage`: first and last
+  date per area), so a period without data is marked in the picker and answered with "no data for
+  these dates" instead of zeros. Changing the period mid-chat shows a divider before the next question.
+- Attendance has two levels (D59): lesson marks (`get_attendance`, the default; what Bromcom holds
+  from September 2026) and AM/PM registration marks (`level=session`, table `school.session_marks`;
+  what Bromcom holds for 2025/26). Session marks follow the student: tutors see their tutees, heads of
+  section their section, leadership the whole school, and subject teachers none.
 - `POST /api/chat` streams newline-delimited JSON events. `lib/ai/chat.ts` runs the tool loop:
   the user's scope is built on the server (`lib/auth/scope.ts`) and passed to every tool; the model
   never sees or sets it. Tools are in `lib/ai/tools.ts`, the rules in `lib/ai/prompt.ts`.
@@ -161,6 +172,7 @@ one job at a time (`lib/bromcom/schedule.ts`):
 | cover | hourly, school hours | cover (last 7 days) and staff absences |
 | assessment | every 2 hours | results entered in the last 14 days, plus marksheet structure |
 | behaviour | every 2 hours | all behaviour, full |
+| history-2022-23 to history-2025-26 | once each, one per tick after the regular jobs, outside the nightly window | attendance (lesson and AM/PM marks) and cover of one past school year |
 
 On-demand refresh (DECISIONS.md D55): before a question that reaches into the last 7 days, the areas
 it needs (attendance, behaviour, cover, marks) are refreshed first if their copy is more than 5
@@ -169,6 +181,16 @@ check again, the assistant's `refresh_data` tool fetches anew unless the copy is
 A refresh is the area's ordinary job run at once, under the same one-job-at-a-time lock. Every
 answer that used data ends with a "Data as of" line per area, and the model is told when each copy
 was taken, so it never presents the copy as Bromcom itself.
+
+Past school years (DECISIONS.md D58): the period picker offers every school year from 2022/23, so
+each past year is loaded once from Bromcom (`Attendances` and `StaffCovers` for 1 September to 31
+August of that year), one year per tick, never beside the nightly full sync. The admin Sync status
+page lists them under **Past school years** with the rows each brought back, and **Load past years
+now** runs them at once. What BGA's Bromcom held when this was checked (6 Dec 2026): nothing before
+September 2025; AM/PM registration marks only for 2025/26; lesson marks, timetable, cover, behaviour
+and results from September 2026. An empty year still runs once (one API call) and shows as loaded
+with 0 rows; the nightly full sync refreshes only the current school year and leaves past years as
+loaded.
 
 Manual runs: **Run full sync now** on the admin Sync status page, `npm run sync -- people` (a group)
 or `npm run sync -- Students` (one entity), or

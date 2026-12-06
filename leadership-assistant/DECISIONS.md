@@ -473,3 +473,49 @@ the normal-vision floor pass on white; the lighter slots are under 3:1 contrast,
 covers. Not done: dark mode; a live preview of the pending state in screenshots (needs the model); the
 signed-in layout computes the user's scope once per request (`lib/ui/shell/session.ts`) and shares it
 with the page.
+
+**D58. A period for every chat, and past school years loaded once (6 Dec 2026).** The user asked
+for an option in every new chat to pick a period of time: specific weeks, a specific range, or a
+whole academic year, starting from 2022. Each chat now has a period, chosen with a pill under the
+question box: one week (Monday to Sunday), a date range, or a school year (1 September to 31 August)
+from 2022/23 to the current one, which is the default. The period goes with every question, is
+checked on the server (`lib/ai/period.ts`: between 1 Sept 2022 and the end of the current school
+year, weeks start on a Monday, years on 1 September), is stored on the chat and on each turn
+(migration 0008) and reaches the model as "Selected period" with its dates. The rule given to the
+model: use these dates for every lookup unless the question names its own dates or period, then the
+question wins; a month, term or week named without a year means the one inside the selected period;
+say which dates were used. Changing the period mid-chat updates the chat and shows a divider before
+the next question; replayed history notes an earlier turn's period when it differs. Before building
+it, a probe against BGA's Bromcom (row counts only, no student data; the probe service is idle and
+will be removed) checked what the API holds for past years: nothing before September 2025; for
+2025/26 only the AM and PM registration marks (about 500 students, two a day); from September 2026
+lesson marks, the timetable, cover, behaviour and results; classes for the current year only. So the
+picker offers every year from 2022/23 as asked, and the app also measures what its copy holds
+(`lib/data/coverage.ts`: first and last date per area, cached for a minute, served by
+`GET /api/coverage`) and tells both the picker, which marks years and weeks without data, and the
+model, whose system prompt carries a "data in the copy" line with the rule to say plainly that there
+is no data for those dates rather than report zeros, and not to refresh for them (a refresh covers
+recent days only). Past years are loaded once from Bromcom by `history-YYYY-YY` jobs (`Attendances`
+and `StaffCovers` for that year, in full mode with an explicit window, so the delete step stays
+inside the year; one job per tick after the regular jobs, never beside the nightly full sync and not
+in its window; a failed run is tried again next tick), listed on the admin Sync status page under
+Past school years with a Load past years now button. An empty year costs one API call and documents
+the gap. Alternatives considered: hiding years without data (rejected: the user asked for 2022
+onwards, and the data may arrive if BGA imports its history, when the jobs can be re-run); several
+weeks in one pick (not asked for; a date range covers it); a period on the question instead of the
+chat (rejected: follow-ups would lose it).
+
+**D59. AM/PM registration marks as a second attendance level (6 Dec 2026).** Bromcom's
+`Attendances` rows carry both lesson marks (period names) and the AM and PM registration marks
+(`calendarName` AM or PM). Only lesson marks were kept, so 2025/26 would have been empty. A new table
+`school.session_marks` (one row per student, day and session, with the same present, late, absent
+and other mapping from Bromcom's mark flags) is built from the AM/PM rows, has a scoped view for
+`run_query`, and `get_attendance` takes `level: "session"` with grouping by student, year group,
+tutor group, section, week, day, session or total, plus late students by count of late sessions.
+Rules for the model: lesson marks are the default; use session marks only for dates that session
+marks alone cover (2025/26) or when asked about registration; never add or compare the two levels as
+if they were one. Scope: session marks follow the student alone (tutees, section, whole school); a
+subject teacher sees none, because their access is to their classes' lessons, not to a student's
+day. Year group and tutor group are the student's current ones, as Bromcom gives no history of them.
+Known limits: "present" on an AM/PM mark means present at registration, not in every lesson, and the
+Overview tiles still use lesson marks only.

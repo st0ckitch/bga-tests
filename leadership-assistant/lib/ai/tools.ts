@@ -123,11 +123,12 @@ export const TOOLS = [
   tool({
     name: "get_attendance",
     description:
-      "Lesson attendance. report=summary: totals and percentages grouped by student, class, year_group, tutor_group, section, week or total. report=late_students: students late at least min_lates times. report=absence_limit: students at or near the 30% absence limit per class.",
+      "Attendance. level=lesson (default): the register of each lesson. level=session: the AM/PM registration of each school day, the only attendance for dates before the lesson coverage starts (see the data coverage); it has no class, and year_group and tutor_group are the student's current ones. report=summary: totals and percentages grouped by student, class (lesson level only), year_group, tutor_group, section, week, day, session (session level only) or total. report=late_students: students late at least min_lates times. report=absence_limit (lesson level only): students at or near the 30% absence limit per class.",
     schema: z.object({
       ...range,
+      level: z.enum(["lesson", "session"]).default("lesson"),
       report: z.enum(["summary", "late_students", "absence_limit"]).default("summary"),
-      group_by: z.enum(["student", "class", "year_group", "tutor_group", "section", "week", "total"]).optional(),
+      group_by: z.enum(["student", "class", "year_group", "tutor_group", "section", "week", "day", "session", "total"]).optional(),
       student_id: id.optional(),
       class_id: id.optional(),
       year_group_id: id.optional(),
@@ -138,10 +139,20 @@ export const TOOLS = [
     }),
     run: async (ctx, i) => {
       const asOf = await fresh(ctx, ["attendance"], i.to);
-      const f = { range: { from: i.from, to: i.to }, studentId: i.student_id, classId: i.class_id, yearGroupId: i.year_group_id, tutorGroupId: i.tutor_group_id, teacherId: i.teacher_id };
-      if (i.report === "late_students") return store(ctx, "get_attendance", await data.getLateStudents(ctx.db, ctx.info.scope, { ...f, minLates: i.min_lates }), asOf);
-      if (i.report === "absence_limit") return store(ctx, "get_attendance", await data.getAbsenceLimit(ctx.db, ctx.info.scope, { ...f, limitPct: i.limit_pct }), asOf);
-      return store(ctx, "get_attendance", await data.getAttendance(ctx.db, ctx.info.scope, { ...f, groupBy: i.group_by }), asOf);
+      const range = { from: i.from, to: i.to };
+      const scope = ctx.info.scope;
+      if (i.level === "session") {
+        if (i.report === "absence_limit") throw new BadInputError("absence_limit is a rule per class, so it uses lesson marks: use level=lesson");
+        if (i.class_id || i.teacher_id || i.group_by === "class") throw new BadInputError("Session marks have no class: leave out class_id and teacher_id and group by student, year_group, tutor_group, section, week, day, session or total");
+        const f = { range, studentId: i.student_id, yearGroupId: i.year_group_id, tutorGroupId: i.tutor_group_id };
+        if (i.report === "late_students") return store(ctx, "get_attendance", await data.getSessionLateStudents(ctx.db, scope, { ...f, minLates: i.min_lates }), asOf);
+        return store(ctx, "get_attendance", await data.getSessionAttendance(ctx.db, scope, { ...f, groupBy: i.group_by as data.SessionGroupBy | undefined }), asOf);
+      }
+      if (i.group_by === "session") throw new BadInputError("group_by=session is for level=session; lesson marks group by student, class, year_group, tutor_group, section, week, day or total");
+      const f = { range, studentId: i.student_id, classId: i.class_id, yearGroupId: i.year_group_id, tutorGroupId: i.tutor_group_id, teacherId: i.teacher_id };
+      if (i.report === "late_students") return store(ctx, "get_attendance", await data.getLateStudents(ctx.db, scope, { ...f, minLates: i.min_lates }), asOf);
+      if (i.report === "absence_limit") return store(ctx, "get_attendance", await data.getAbsenceLimit(ctx.db, scope, { ...f, limitPct: i.limit_pct }), asOf);
+      return store(ctx, "get_attendance", await data.getAttendance(ctx.db, scope, { ...f, groupBy: i.group_by as data.AttendanceGroupBy | undefined }), asOf);
     },
   }),
   tool({

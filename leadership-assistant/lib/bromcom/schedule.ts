@@ -2,7 +2,9 @@
  * Sync schedule (spec section 4). One Railway cron calls /api/cron/tick every 30 minutes; this file
  * decides which jobs are due. Times are Tbilisi time (UTC+4, no daylight saving).
  */
+import { FIRST_SCHOOL_YEAR, schoolYearLabel } from "@/lib/ai/period";
 import { ALL_ENTITIES, entitiesInGroup, findEntity, type EntityDef } from "./entities";
+import { schoolYearStart } from "./entities/filters";
 import type { SyncMode } from "./sync";
 
 export const SCHOOL_TZ_OFFSET_MIN = 4 * 60;
@@ -18,6 +20,10 @@ export interface JobDef {
   schoolHoursOnly?: boolean;
   /** For incremental jobs: how far back to read. */
   windowDays?: number;
+  /** Runs once, when it has never run to completion: the history load of a past school year (D58). */
+  once?: boolean;
+  /** For history jobs: the exact dates to read. */
+  window?: { from: string; to: string };
 }
 
 const pick = (...names: string[]) => () => names.map((n) => findEntity(n)!);
@@ -30,6 +36,36 @@ export const JOBS: JobDef[] = [
   { name: "assessment", mode: "incremental", everyMinutes: 120, windowDays: 14, entities: () => entitiesInGroup("assessment") },
   { name: "behaviour", mode: "full", everyMinutes: 120, entities: () => entitiesInGroup("behaviour") },
 ];
+
+/** Dated entities worth loading for past school years: lesson and session attendance, and cover. */
+export const HISTORY_ENTITIES = ["Attendances", "StaffCovers"];
+
+export const historyJobName = (startYear: number) => `history-${startYear}-${String(startYear + 1).slice(2)}`;
+
+/**
+ * One job per past school year, 2022/23 (the first year the period picker offers) up to the year
+ * before the current one. Each reads exactly that year and runs once; the nightly full sync keeps
+ * reading the current year only, and leaves older rows as they are (DECISIONS.md D58).
+ */
+export function historyJobs(now: Date): JobDef[] {
+  const current = schoolYearStart(now).getUTCFullYear();
+  const jobs: JobDef[] = [];
+  for (let y = FIRST_SCHOOL_YEAR; y < current; y++) {
+    jobs.push({ name: historyJobName(y), mode: "full", once: true, window: { from: `${y}-09-01`, to: `${y + 1}-08-31` }, entities: pick(...HISTORY_ENTITIES) });
+  }
+  return jobs;
+}
+
+/** "2025/26" for a history job's name, or null for any other job. */
+export function historyJobYear(name: string): string | null {
+  const m = /^history-(\d{4})-\d{2}$/.exec(name);
+  return m ? schoolYearLabel(Number(m[1])) : null;
+}
+
+/** The scheduled jobs plus the history loads that exist as of `now`. */
+export function allJobs(now: Date): JobDef[] {
+  return [...JOBS, ...historyJobs(now)];
+}
 
 /** Wall-clock parts in Tbilisi. */
 export function tbilisiParts(d: Date) {
@@ -59,9 +95,10 @@ function inNightlyWindow(d: Date): boolean {
 /** Cron ticks are not exact; treat a job as due this much before its interval is up. */
 const SLACK_MS = 3 * 60_000;
 
-export function dueJobs(now: Date, lastStarted: Record<string, Date | undefined>, jobs: JobDef[] = JOBS): JobDef[] {
+export function dueJobs(now: Date, lastStarted: Record<string, Date | undefined>, jobs: JobDef[] = allJobs(now)): JobDef[] {
   const due = jobs.filter((job) => {
     const last = lastStarted[job.name];
+    if (job.once) return false;
     if (job.dailyAt) {
       const today = tbilisiInstant(now, job.dailyAt.hour, job.dailyAt.minute);
       return now >= today && (!last || last < today);
@@ -75,5 +112,8 @@ export function dueJobs(now: Date, lastStarted: Record<string, Date | undefined>
   });
   // A due full sync already covers everything the interval jobs would read: run it alone.
   const daily = due.filter((j) => j.dailyAt);
-  return daily.length ? daily : due;
+  if (daily.length) return daily;
+  // Past school years load one per tick after the regular jobs, oldest first, never in the nightly window.
+  const history = inNightlyWindow(now) ? [] : jobs.filter((j) => j.once && !lastStarted[j.name]).slice(0, 1);
+  return [...due, ...history];
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findEntity } from "@/lib/bromcom/entities";
 import { sinceDate } from "@/lib/bromcom/entities/filters";
-import { dueJobs, inSchoolHours, JOBS, tbilisiInstant } from "@/lib/bromcom/schedule";
+import { allJobs, dueJobs, historyJobName, historyJobs, historyJobYear, inSchoolHours, JOBS, tbilisiInstant } from "@/lib/bromcom/schedule";
 import { planEntityRead } from "@/lib/bromcom/sync";
 
 // Tbilisi is UTC+4. 2026-12-02 is a Wednesday.
@@ -29,7 +29,9 @@ describe("schedule", () => {
   });
 
   it("attendance every 30 minutes and cover every hour, only in school hours", () => {
-    const last = { "nightly-full": at("2026-12-01T23:00:00Z"), assessment: at("2026-12-02T06:00:00Z"), behaviour: at("2026-12-02T06:00:00Z") };
+    // Past school years already loaded (they would otherwise queue one per tick; see the history tests).
+    const historyDone = Object.fromEntries(historyJobs(at("2026-12-02T06:00:00Z")).map((j) => [j.name, at("2026-11-30T10:00:00Z")]));
+    const last = { ...historyDone, "nightly-full": at("2026-12-01T23:00:00Z"), assessment: at("2026-12-02T06:00:00Z"), behaviour: at("2026-12-02T06:00:00Z") };
     expect(names(at("2026-12-02T06:00:00Z"), { ...last, "attendance-recent": at("2026-12-02T05:30:00Z"), cover: at("2026-12-02T05:30:00Z") })).toEqual(["attendance-recent"]);
     expect(names(at("2026-12-02T06:00:00Z"), { ...last, "attendance-recent": at("2026-12-02T05:45:00Z"), cover: at("2026-12-02T05:00:00Z") })).toEqual(["cover"]);
     // Cron ticks drift: a tick 2 minutes early still counts.
@@ -45,7 +47,45 @@ describe("schedule", () => {
   });
 
   it("every job lists real entities", () => {
-    for (const j of JOBS) expect(j.entities().length).toBeGreaterThan(0);
+    for (const j of allJobs(at("2026-12-02T10:00:00Z"))) expect(j.entities().length).toBeGreaterThan(0);
+  });
+
+  describe("history loads of past school years (D58)", () => {
+    const now = at("2026-12-02T10:00:00Z");
+    const settled = { "nightly-full": at("2026-12-01T23:00:00Z"), "attendance-recent": at("2026-12-02T09:50:00Z"), cover: at("2026-12-02T09:50:00Z"), assessment: at("2026-12-02T09:00:00Z"), behaviour: at("2026-12-02T09:00:00Z") };
+
+    it("one job per past year from 2022/23, each reading exactly that year", () => {
+      const jobs = historyJobs(now);
+      expect(jobs.map((j) => j.name)).toEqual(["history-2022-23", "history-2023-24", "history-2024-25", "history-2025-26"]);
+      expect(jobs[3]).toMatchObject({ mode: "full", once: true, window: { from: "2025-09-01", to: "2026-08-31" } });
+      expect(jobs[0].entities().map((e) => e.entity)).toEqual(["Attendances", "StaffCovers"]);
+      expect(historyJobYear(historyJobName(2025))).toBe("2025/26");
+      expect(historyJobYear("nightly-full")).toBeNull();
+      // In the summer the current year has not changed yet.
+      expect(historyJobs(at("2027-08-20T10:00:00Z")).at(-1)!.name).toBe("history-2025-26");
+      expect(historyJobs(at("2027-09-02T10:00:00Z")).at(-1)!.name).toBe("history-2026-27");
+    });
+
+    it("run one per tick, oldest first, after the regular jobs and only once", () => {
+      expect(names(now, settled)).toEqual(["history-2022-23"]);
+      expect(names(now, { ...settled, "history-2022-23": at("2026-12-02T09:30:00Z") })).toEqual(["history-2023-24"]);
+      expect(names(now, { ...settled, "attendance-recent": at("2026-12-02T09:00:00Z") })).toEqual(["attendance-recent", "history-2022-23"]);
+      const done = Object.fromEntries(historyJobs(now).map((j) => [j.name, at("2026-12-02T08:00:00Z")]));
+      expect(names(now, { ...settled, ...done })).toEqual([]);
+      // Never beside a due full sync, and never in the nightly window.
+      expect(names(at("2026-12-02T10:00:00Z"))).toEqual(["nightly-full"]);
+      expect(names(at("2026-12-01T23:30:00Z"), { ...settled, "nightly-full": at("2026-12-01T23:00:00Z") })).toEqual([]); // 03:30 Tbilisi
+    });
+
+    it("a history job reads the year's window; entities without a date column are left alone", () => {
+      const job = historyJobs(now)[3];
+      expect(planEntityRead(findEntity("Attendances")!, { mode: job.mode, window: job.window })).toEqual({
+        mode: "full",
+        filter: "CONVERT(DATE,calendarStartDate) >= '2025-09-01' AND CONVERT(DATE,calendarStartDate) <= '2026-08-31'",
+        window: { column: "calendarStartDate", from: "2025-09-01", to: "2026-08-31" },
+      });
+      expect(planEntityRead(findEntity("Students")!, { mode: "full", window: job.window })).toHaveProperty("skip");
+    });
   });
 });
 

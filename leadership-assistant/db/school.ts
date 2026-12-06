@@ -119,7 +119,28 @@ export const attendanceMarks = school.table(
     index("attendance_student_date_idx").on(t.studentId, t.lessonDate),
     index("attendance_class_date_idx").on(t.classId, t.lessonDate),
     index("attendance_lesson_idx").on(t.lessonId),
+    index("attendance_date_idx").on(t.lessonDate),
   ],
+);
+
+/**
+ * AM/PM registration mark per student per school day (DECISIONS.md D59). Bromcom holds these for BGA
+ * from September 2025; lesson marks only from September 2026. group_id is the registration group.
+ * mark: present | late | absent | other.
+ */
+export const sessionMarks = school.table(
+  "session_marks",
+  {
+    id: text("id").primaryKey(),
+    studentId: text("student_id").notNull(),
+    groupId: text("group_id"),
+    sessionDate: date("session_date").notNull(),
+    session: text("session").notNull(), // AM | PM
+    mark: text("mark").notNull(),
+    code: text("code"),
+    reason: text("reason"),
+  },
+  (t) => [index("session_marks_student_date_idx").on(t.studentId, t.sessionDate), index("session_marks_date_idx").on(t.sessionDate)],
 );
 
 export const staffAbsences = school.table("staff_absences", {

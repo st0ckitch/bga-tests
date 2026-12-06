@@ -13,6 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { Period } from "@/lib/ai/period";
 
 /* ------------------------------------------------------------------------------------------------
  * Raw Bromcom tables.
@@ -198,6 +199,8 @@ export const chats = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     ownerEmail: text("owner_email").notNull(),
     title: text("title").notNull(),
+    /** The period the chat is about (DECISIONS.md D58): the default date range for every question. */
+    period: jsonb("period").$type<Period>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -220,6 +223,8 @@ export const chatTurns = pgTable(
     answer: text("answer").notNull().default(""),
     display: jsonb("display").$type<unknown[]>().notNull().default([]),
     dataNote: text("data_note").notNull().default(""),
+    /** The chat's period when this question was asked, so a later change of period is visible in the history. */
+    period: jsonb("period").$type<Period>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("chat_turns_chat_idx").on(t.chatId, t.id)],

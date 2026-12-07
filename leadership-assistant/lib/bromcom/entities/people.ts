@@ -32,4 +32,8 @@ export const peopleEntities: EntityDef[] = [
   { entity: "YearGroupSubjectClasses", group: g, table: s.bromcomYearGroupSubjectClasses, singular: "YearGroupSubjectClass", keyFields: [ROW_HASH] },
   { entity: "YearGroupSubjectStudents", group: g, table: s.bromcomYearGroupSubjectStudents, singular: "YearGroupSubjectStudent", keyFields: [ROW_HASH] },
   { entity: "YearGroupSubjectTeachers", group: g, table: s.bromcomYearGroupSubjectTeachers, singular: "YearGroupSubjectTeacher", keyFields: [ROW_HASH] },
+  // The SEN register, by the school's decision (D62): provision and need types, never the need notes (privacy.ts).
+  // SENStudentNeeds returns a row for every student, most without a need type; the transform keeps those with one.
+  { entity: "SENStudents", group: g, table: s.bromcomSenStudents, singular: "SENStudent", keyFields: [ROW_HASH] },
+  { entity: "SENStudentNeeds", group: g, table: s.bromcomSenStudentNeeds, singular: "SENStudentNeed", keyFields: [ROW_HASH] },
 ];

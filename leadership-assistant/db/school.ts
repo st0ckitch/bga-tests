@@ -20,9 +20,64 @@ export const students = school.table(
     onRoll: boolean("on_roll").notNull().default(true),
     joinedOn: date("joined_on"),
     leftOn: date("left_on"),
+    /** male | female, or Bromcom's own word in lower case. */
+    gender: text("gender"),
+    /** The student's house, as named in Bromcom. */
+    house: text("house"),
+    /** Year and month of birth, "2013-04" (D62). The day of birth is never stored. */
+    birthMonth: text("birth_month"),
   },
   (t) => [index("students_year_group_idx").on(t.yearGroupId), index("students_tutor_group_idx").on(t.tutorGroupId)],
 );
+
+/**
+ * The SEN register (DECISIONS.md D62): each provision a student has, with its category and broad
+ * area of need, as BGA records them in Bromcom. Need notes are never stored. Seen like other
+ * student data: teachers for students they teach, tutors for tutees, heads for their area.
+ */
+export const studentSen = school.table(
+  "student_sen",
+  {
+    id: text("id").primaryKey(),
+    studentId: text("student_id").notNull(),
+    provision: text("provision"),
+    category: text("category"),
+    broadArea: text("broad_area"),
+    startsOn: date("starts_on"),
+    endsOn: date("ends_on"),
+    reviewOn: date("review_on"),
+  },
+  (t) => [index("student_sen_student_idx").on(t.studentId)],
+);
+
+/** SEN need types per student (D62), e.g. a specific learning difficulty; priority as Bromcom has it (primary need first). */
+export const studentSenNeeds = school.table(
+  "student_sen_needs",
+  {
+    id: text("id").primaryKey(),
+    studentId: text("student_id").notNull(),
+    needType: text("need_type").notNull(),
+    priority: text("priority"),
+    startsOn: date("starts_on"),
+    endsOn: date("ends_on"),
+  },
+  (t) => [index("student_sen_needs_student_idx").on(t.studentId)],
+);
+
+/**
+ * Where a student lives, street level only (D62): Bromcom's address fields as BGA fills them in,
+ * with house and flat numbers removed before anything is stored. `building` is kept only when at
+ * least 3 students share it, so it can never point at one family's building. `street_name` is the
+ * street taken from the first address line. Seen only with whole-school access.
+ */
+export const studentAddresses = school.table("student_addresses", {
+  studentId: text("student_id").primaryKey(),
+  town: text("town"),
+  locality: text("locality"),
+  street: text("street"),
+  building: text("building"),
+  streetName: text("street_name"),
+});
 
 export const staff = school.table("staff", {
   id: text("id").primaryKey(),

@@ -99,8 +99,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <section className="mt-8 rounded-xl border border-line bg-white p-4 text-[13px] leading-relaxed text-muted shadow-card">
             <h2 className="font-semibold text-ink">Privacy</h2>
             <p className="mt-1">
-              This app reads a copy of BGA&apos;s Bromcom data (students, staff, classes, timetable, attendance, marks and behaviour) and shows each person only the data their
-              role allows. It never changes Bromcom. SEN, medical, safeguarding and finance data are not included.
+              This app reads a copy of BGA&apos;s Bromcom data (students, staff, classes, timetable, attendance, marks, behaviour and the SEN register) and shows each person
+              only the data their role allows. It never changes Bromcom. Medical, safeguarding and finance data are not included, nor SEN notes. Home addresses are kept
+              at street level only, without house or flat numbers, and only school leaders see them. Dates of birth are kept as year and month.
             </p>
             <p className="mt-2">
               Questions you ask, the data looked up to answer them and the time are logged for 12 months for security and quality checks. Questions are processed by the

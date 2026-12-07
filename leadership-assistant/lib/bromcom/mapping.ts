@@ -29,6 +29,15 @@ const day = (col: string) => `sql:left(${t(col)}, 10)`;
 const current = (col = "endDate") => `(${t(col)} is null or left(d.data->>'${col}', 10) >= to_char(current_date, 'YYYY-MM-DD'))`;
 const truthy = (expr: string) => `lower(coalesce(${expr}, '')) in ('true', 'yes', 'y', '1')`;
 
+/** House, gender and year and month of birth from the student's StudentFlatView row(s), as fv.* (D62). */
+const FLAT_JOIN = `left join lateral (
+        select max(nullif(f.data->>'houseName', '')) as house, max(nullif(f.data->>'genderDescription', '')) as gender,
+          max(nullif(f.data->>'birthMonth', '')) as birth_month
+        from bromcom_student_flat_view f where f.data->>'studentID' = d.data->>'studentID'
+      ) fv on true`;
+/** SEN text: Bromcom's description first (the readable form), its short name otherwise. */
+const described = (name: string, description: string) => `sql:coalesce(${t(description)}, ${t(name)})`;
+
 /** The Marks list entry for a row's mark (the one in force), so meanings come from Bromcom's own list. */
 const MARK_JOIN = `left join lateral (select m.data from bromcom_marks m where m.data->>'mark' = d.data->>'mark' order by (m.data->>'endDate') is null desc, m.data->>'startDate' desc limit 1) mk on true`;
 /** (verify) present | late | absent | other, from the Marks list's flags and names, not from the mark letter. */
@@ -54,7 +63,13 @@ export const MAPPINGS: TableMapping[] = [
       on_roll: `sql:${current()}`,
       joined_on: day("startDate"),
       left_on: day("endDate"),
+      gender: `sql:(select case when g in ('m', 'male') then 'male' when g in ('f', 'female') then 'female' else g end
+        from (select lower(coalesce(${t("gender")}, fv.gender)) as g) x)`,
+      house: `sql:fv.house`,
+      // Reduced before storage (privacy.ts): "2013-04", never the day.
+      birth_month: `sql:coalesce(${t("birthMonth")}, fv.birth_month)`,
     },
+    join: FLAT_JOIN,
   },
   {
     target: "staff",
@@ -126,6 +141,54 @@ export const MAPPINGS: TableMapping[] = [
     source: "YearGroupSubjectStudents",
     columns: { class_id: "classID", student_id: "studentID" },
     where: current(),
+  },
+
+  // ---- SEN register and addresses (D62) ----
+  {
+    target: "student_sen",
+    source: "SENStudents",
+    columns: {
+      id: "sql:d.id",
+      student_id: "studentID",
+      provision: described("provisionName", "provisionDescription"),
+      category: described("provisionCategoryName", "provisionCategoryDescription"),
+      broad_area: "broadAreaOfNeedType",
+      starts_on: day("startDate"),
+      ends_on: day("endDate"),
+      review_on: day("reviewDate"),
+    },
+    where: `${t("studentID")} is not null`,
+  },
+  {
+    // Bromcom returns a row for every student; only rows with a need type are needs.
+    target: "student_sen_needs",
+    source: "SENStudentNeeds",
+    columns: {
+      id: "sql:d.id",
+      student_id: "studentID",
+      need_type: described("needTypeName", "needTypeDescription"),
+      priority: "priority",
+      starts_on: day("startDate"),
+      ends_on: day("endDate"),
+    },
+    where: `${t("studentID")} is not null and coalesce(${t("needTypeDescription")}, ${t("needTypeName")}) is not null`,
+  },
+  {
+    // Street level only: the reduced values privacy.ts keeps (no house or flat numbers). A building or
+    // area name counts only when at least 3 students share it, so it cannot point at one family.
+    target: "student_addresses",
+    source: "StudentFlatView",
+    columns: {
+      student_id: "studentID",
+      town: `sql:${t("addressTown")}`,
+      locality: `sql:${t("addressLocality")}`,
+      street: `sql:${t("addressStreet")}`,
+      building: `sql:case when (select count(distinct f.data->>'studentID') from bromcom_student_flat_view f
+          where lower(f.data->>'addressBuilding') = lower(d.data->>'addressBuilding')) >= 3 then ${t("addressBuilding")} end`,
+      street_name: `sql:${t("addressStreetName")}`,
+    },
+    where: `${t("studentID")} is not null and coalesce(${["addressTown", "addressLocality", "addressStreet", "addressBuilding", "addressStreetName"].map(t).join(", ")}) is not null`,
+    orderBy: "d.id",
   },
 
   // ---- Timetable and cover ----

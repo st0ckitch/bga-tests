@@ -10,13 +10,13 @@ const D = (d: string) => `${d}T00:00:00`;
 const T = (d: string, hm: string) => `${d}T${hm}:00`;
 
 const students = [
-  { studentID: 101, preferredFullName: "Nino Beridze", firstName: "Nino", lastName: "Beridze", yearGroupID: 8, tutorGroupID: 801, tutorGroup: "8A", startDate: D("2024-09-01"), endDate: null, dateOfBirth: D("2013-04-02"), nhsNumber: "X1" },
-  { studentID: 102, preferredFullName: "Giorgi Kapanadze", firstName: "Giorgi", lastName: "Kapanadze", yearGroupID: 8, tutorGroupID: 801, tutorGroup: "8A", startDate: D("2024-09-01"), endDate: null, dateOfBirth: D("2013-01-09") },
-  { studentID: 103, preferredFullName: "Ana Lomidze", firstName: "Ana", lastName: "Lomidze", yearGroupID: 8, tutorGroupID: 802, tutorGroup: "8B", startDate: D("2024-09-01"), endDate: null },
-  { studentID: 104, preferredFullName: "Luka Tsiklauri", firstName: "Luka", lastName: "Tsiklauri", yearGroupID: 9, tutorGroupID: 901, tutorGroup: "9A", startDate: D("2023-09-01"), endDate: null },
-  { studentID: 106, preferredFullName: "Mariam Dolidze", firstName: "Mariam", lastName: "Dolidze", yearGroupID: 8, tutorGroupID: 802, tutorGroup: "8B", startDate: D("2026-09-01"), endDate: null },
+  { studentID: 101, gender: "F", preferredFullName: "Nino Beridze", firstName: "Nino", lastName: "Beridze", yearGroupID: 8, tutorGroupID: 801, tutorGroup: "8A", startDate: D("2024-09-01"), endDate: null, dateOfBirth: D("2013-04-02"), nhsNumber: "X1" },
+  { studentID: 102, gender: "M", preferredFullName: "Giorgi Kapanadze", firstName: "Giorgi", lastName: "Kapanadze", yearGroupID: 8, tutorGroupID: 801, tutorGroup: "8A", startDate: D("2024-09-01"), endDate: null, dateOfBirth: D("2013-01-09") },
+  { studentID: 103, gender: "F", preferredFullName: "Ana Lomidze", firstName: "Ana", lastName: "Lomidze", yearGroupID: 8, tutorGroupID: 802, tutorGroup: "8B", startDate: D("2024-09-01"), endDate: null },
+  { studentID: 104, gender: "M", preferredFullName: "Luka Tsiklauri", firstName: "Luka", lastName: "Tsiklauri", yearGroupID: 9, tutorGroupID: 901, tutorGroup: "9A", startDate: D("2023-09-01"), endDate: null },
+  { studentID: 106, gender: "F", preferredFullName: "Mariam Dolidze", firstName: "Mariam", lastName: "Dolidze", yearGroupID: 8, tutorGroupID: 802, tutorGroup: "8B", startDate: D("2026-09-01"), endDate: null },
   // A leaver: on the roll last year only.
-  { studentID: 199, preferredFullName: "Old Leaver", firstName: "Old", lastName: "Leaver", yearGroupID: 8, tutorGroupID: 801, tutorGroup: "8A", startDate: D("2020-09-01"), endDate: D("2025-07-01") },
+  { studentID: 199, gender: "M", preferredFullName: "Old Leaver", firstName: "Old", lastName: "Leaver", yearGroupID: 8, tutorGroupID: 801, tutorGroup: "8A", startDate: D("2020-09-01"), endDate: D("2025-07-01") },
 ];
 
 const att = (id: number, studentID: number, collectionID: number, calendarID: number, date: string, mark: string) => ({
@@ -49,7 +49,32 @@ const beh = (eventRecordID: number, studentID: number, eventID: number, classID:
 
 export const SANDBOX: Record<string, Record<string, unknown>[]> = {
   Students: students,
-  StudentFlatView: [{ studentID: 101, preferredFullName: "Nino Beridze", mainTutorStaffCode: "TB", medicalConditionsList: "Asthma", contact1Telephone: "+995 555 000" }],
+  // Addresses as BGA fills them in (D62): the first line holds the street, house and flat; building holds the area.
+  StudentFlatView: [
+    {
+      studentID: 101, preferredFullName: "Nino Beridze", mainTutorStaffCode: "TB", medicalConditionsList: "Asthma", contact1Telephone: "+995 555 000",
+      houseName: "Rustaveli", genderDescription: "Female", dateOfBirth: D("2013-04-02"),
+      studentMainFlatNameNumber: "Chavchavadze Ave. 37, apt 15", studentMainBuildingNameNumber: "Vake", studentMainStreet: "Vake-Saburtalo",
+      studentMainLocality: "Tbilisi", studentMainTown: "Tbilisi", studentMainPostCode: "0179",
+      studentMainAddress: "Chavchavadze Ave. 37, apt 15, Vake, Vake-Saburtalo, Tbilisi",
+    },
+    {
+      studentID: 102, preferredFullName: "Giorgi Kapanadze", houseName: "Rustaveli", genderDescription: "Male", dateOfBirth: D("2013-01-09"),
+      studentMainFlatNameNumber: "12 Abashidze Street, Apt 4", studentMainBuildingNameNumber: "Vake", studentMainStreet: "Vake-Saburtalo",
+      studentMainLocality: "Tbilisi", studentMainTown: "Tbilisi", studentMainAddress: "12 Abashidze Street, Apt 4, Vake, Vake-Saburtalo, Tbilisi",
+    },
+    {
+      studentID: 103, preferredFullName: "Ana Lomidze", houseName: "Tamar", genderDescription: "Female", dateOfBirth: D("2013-09-30"),
+      studentMainFlatNameNumber: "Chavchavadze Avenue #41, flat 2", studentMainBuildingNameNumber: "Vake", studentMainStreet: "Vake-Saburtalo",
+      studentMainLocality: "Tbilisi", studentMainTown: "Tbilisi", studentMainAddress: "Chavchavadze Avenue #41, flat 2, Vake, Vake-Saburtalo, Tbilisi",
+    },
+    {
+      // A building name only one student has: never shown as the area.
+      studentID: 104, preferredFullName: "Luka Tsiklauri", houseName: "Tamar", genderDescription: "Male", dateOfBirth: D("2012-11-15"),
+      studentMainFlatNameNumber: "Kazbegi Avenue 24b, flat 7", studentMainBuildingNameNumber: "Green Tower 2", studentMainStreet: "Gldani-Nadzaladevi",
+      studentMainLocality: "Tbilisi", studentMainTown: "Tbilisi", studentMainAddress: "Kazbegi Avenue 24b, flat 7, Green Tower 2, Tbilisi",
+    },
+  ],
   Staff: [
     { staffID: 501, staffCode: "TB", preferredFullName: "Tamar Bolkvadze", workEmail: "t.bolkvadze@bga.ge", jobTitle: "Teacher of Mathematics", isSupplyStaff: false, startDate: D("2020-09-01"), endDate: null, bankAccountNumber: "GE00TB" },
     { staffID: 502, staffCode: "DA", preferredFullName: "David Abashidze", workEmail: "d.abashidze@bga.ge", jobTitle: "Teacher of English", isSupplyStaff: false, startDate: D("2021-09-01"), endDate: null },
@@ -179,6 +204,25 @@ export const SANDBOX: Record<string, Record<string, unknown>[]> = {
     beh(303, 102, 11, 1001, "2026-11-17", "Phone out"),
     beh(304, 101, 12, 1001, "2026-11-04", "Excellent homework"),
     beh(305, 104, 11, 1003, "2026-11-05", "Late to class"),
+  ],
+  // The SEN register (D62). Need notes are free text and must never be stored.
+  SENStudents: [
+    {
+      studentID: 102, studentProvisionID: 7001, provisionID: 1, provisionName: "K", provisionDescription: "SEN Support", provisionCategoryName: "SS",
+      provisionCategoryDescription: "School support", broadAreaOfNeedType: "Cognition and Learning", startDate: D("2025-09-01"), endDate: null,
+      reviewDate: null, giftedAndTalented: false, specialClass: false, isResourcedProvision: false,
+    },
+    {
+      studentID: 104, studentProvisionID: 7002, provisionID: 2, provisionName: "E", provisionDescription: "EHC Plan", provisionCategoryName: "EHC",
+      provisionCategoryDescription: "Education, health and care plan", broadAreaOfNeedType: "Communication and Interaction", startDate: D("2025-09-01"),
+      endDate: null, reviewDate: null, giftedAndTalented: false, specialClass: false, isResourcedProvision: false,
+    },
+  ],
+  SENStudentNeeds: [
+    { studentID: 102, needTypeID: 3, needTypeName: "SPLD", needTypeDescription: "Specific Learning Difficulty", needNote: "PRIVATE NEED NOTE about a report", priority: "1", startDate: D("2025-09-01"), endDate: null },
+    { studentID: 104, needTypeID: 5, needTypeName: "ASD", needTypeDescription: "Autistic Spectrum Disorder", needNote: "PRIVATE NEED NOTE two", priority: "1", startDate: D("2025-09-01"), endDate: null },
+    // Bromcom returns a row for students without a need, too.
+    { studentID: 101, needTypeID: null, needTypeName: null, needTypeDescription: null, needNote: null, priority: null, startDate: null, endDate: null },
   ],
   StaffCovers: [{ coverID: 401, coverDate: D("2026-11-03"), periodName: "P1", coveredActivity: "8 Blue Maths", coveredEmployeeID: 501, coveringEmployeeID: 503 }],
   StaffAbsences: [

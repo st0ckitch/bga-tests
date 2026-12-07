@@ -57,9 +57,47 @@ describe.skipIf(!hasTestDb)("phase 2 data pipeline on a fixture school", () => {
       const raw = await db.execute(sql`
         select string_agg(data::text, ' ') as all from (
           select data from bromcom_students union all select data from bromcom_student_flat_view union all select data from bromcom_staff
-          union all select data from bromcom_staff_absences union all select data from bromcom_behaviour_event_records) x`);
+          union all select data from bromcom_staff_absences union all select data from bromcom_behaviour_event_records
+          union all select data from bromcom_sen_students union all select data from bromcom_sen_student_needs) x`);
       const text = String((raw as unknown as { all: string }[])[0].all);
       for (const secret of ["dateOfBirth", "nhsNumber", "Asthma", "+995", "GE00TB", "Flu", "private note", "CONFIDENTIAL"]) expect(text).not.toContain(secret);
+      // D62: no need notes, no full date of birth, no house or flat numbers, no postcode, no full address.
+      for (const secret of ["needNote", "PRIVATE NEED NOTE", "2013-04-02", "2013-01-09", "studentMain", "Ave. 37", "apt 15", "#41", "24b", "Green Tower 2", "0179"]) {
+        expect(text).not.toContain(secret);
+      }
+    });
+
+    it("builds the SEN register, street-level addresses and student details (D62)", async () => {
+      const rows = Object.fromEntries(built.map((b) => [b.target, b.rows]));
+      expect(rows).toMatchObject({ student_sen: 2, student_sen_needs: 2, student_addresses: 4 });
+      const sen = (await db.execute(sql`select student_id, provision, category, broad_area, starts_on::text from school.student_sen order by student_id`)) as unknown as Record<string, string>[];
+      expect(sen).toEqual([
+        { student_id: "102", provision: "SEN Support", category: "School support", broad_area: "Cognition and Learning", starts_on: "2025-09-01" },
+        { student_id: "104", provision: "EHC Plan", category: "Education, health and care plan", broad_area: "Communication and Interaction", starts_on: "2025-09-01" },
+      ]);
+      const needs = (await db.execute(sql`select student_id, need_type, priority from school.student_sen_needs order by student_id`)) as unknown as Record<string, string>[];
+      expect(needs).toEqual([
+        { student_id: "102", need_type: "Specific Learning Difficulty", priority: "1" },
+        { student_id: "104", need_type: "Autistic Spectrum Disorder", priority: "1" },
+      ]);
+      const addresses = (await db.execute(sql`select student_id, town, locality, street, building, street_name from school.student_addresses order by student_id`)) as unknown as Record<string, string | null>[];
+      expect(addresses).toEqual([
+        { student_id: "101", town: "Tbilisi", locality: "Tbilisi", street: "Vake-Saburtalo", building: "Vake", street_name: "Chavchavadze Avenue" },
+        { student_id: "102", town: "Tbilisi", locality: "Tbilisi", street: "Vake-Saburtalo", building: "Vake", street_name: "Abashidze Street" },
+        { student_id: "103", town: "Tbilisi", locality: "Tbilisi", street: "Vake-Saburtalo", building: "Vake", street_name: "Chavchavadze Avenue" },
+        // A building name only one student has is left out.
+        { student_id: "104", town: "Tbilisi", locality: "Tbilisi", street: "Gldani-Nadzaladevi", building: null, street_name: "Kazbegi Avenue" },
+      ]);
+      const details = (await db.execute(sql`select id, gender, house, birth_month from school.students order by id`)) as unknown as Record<string, string | null>[];
+      expect(details).toEqual([
+        { id: "101", gender: "female", house: "Rustaveli", birth_month: "2013-04" },
+        { id: "102", gender: "male", house: "Rustaveli", birth_month: "2013-01" },
+        // From StudentFlatView when the Students row has no date of birth.
+        { id: "103", gender: "female", house: "Tamar", birth_month: "2013-09" },
+        { id: "104", gender: "male", house: "Tamar", birth_month: "2012-11" },
+        { id: "106", gender: "female", house: null, birth_month: null },
+        { id: "199", gender: "male", house: null, birth_month: null },
+      ]);
     });
 
     it("keeps only lesson registers, current classes and on-roll flags", async () => {

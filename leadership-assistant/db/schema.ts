@@ -54,6 +54,9 @@ export const bromcomUserRoles = rawTable("bromcom_user_roles");
 export const bromcomYearGroupSubjectClasses = rawTable("bromcom_year_group_subject_classes");
 export const bromcomYearGroupSubjectStudents = rawTable("bromcom_year_group_subject_students");
 export const bromcomYearGroupSubjectTeachers = rawTable("bromcom_year_group_subject_teachers");
+// SEN register (D62)
+export const bromcomSenStudents = rawTable("bromcom_sen_students");
+export const bromcomSenStudentNeeds = rawTable("bromcom_sen_student_needs");
 
 // Timetable and cover (phase 2)
 export const bromcomTimeTable = rawTable("bromcom_time_table");

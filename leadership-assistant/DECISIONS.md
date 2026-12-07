@@ -137,7 +137,8 @@ and `StaffAbsences` rows include bank details, salary, NI numbers, medical and i
 SEN, contacts' phones and addresses, photos, ethnicity, religion, care and free-meal status. The
 spec says these are not synced, so `lib/bromcom/privacy.ts` drops them before anything is written:
 an allow-list for those four entities (new Bromcom columns are dropped by default) plus a deny
-pattern on column names for every entity. Tests list every documented sensitive column.
+pattern on column names for every entity. Tests list every documented sensitive column. D62 changes
+this for the SEN register, street-level addresses and year and month of birth.
 
 **D25. Custom field values withheld by default (confirm).** `UserDefinedFieldsData` can hold any
 field a school created, including medical or SEN notes. Field definitions are synced; values are
@@ -573,3 +574,43 @@ again. Alternatives considered: giving admin from the page (rejected: one admin 
 the others; Railway stays the one place); deleting users (rejected: their chats and the audit log
 refer to them, and turning access off does the job); editing teacher or tutor (rejected: Bromcom is
 the source, and the next sync would undo it).
+
+**D62. SEN register, street-level addresses, age, gender and house (7 Dec 2026).** A leader asked
+the Assistant to rank the areas and streets students live in, and it could not: the copy had no
+addresses. The user then asked to add SEN, addresses and other student details, and decided on
+7 Dec 2026 how much of each to keep. This changes spec sections 4 and 8 (and D24) for these fields:
+- **SEN**: the register, from Bromcom's `SENStudents` and `SENStudentNeeds`: each provision (for
+  example SEN Support) with its category, the broad area of need, and the need types with their
+  priority and dates (tables `school.student_sen` and `school.student_sen_needs`). It is seen like
+  other student data: teachers for the students they teach, tutors for their tutees, heads for their
+  area, leadership for everyone. Bromcom's need notes are free text and are never stored, nor are
+  the SEN fields of `StudentFlatView`. A live check on 7 Dec (counts only) found 46 current
+  students with a provision (two kinds), four broad areas of need, and 60 needs of seven types, 47
+  of them with a note. `SENStudentNeeds` returns a row for every student; only rows with a need type
+  are kept as needs.
+- **Addresses**: street level only, and only with whole-school access (principal, senior leadership,
+  admins). From the main address in `StudentFlatView`, `privacy.ts` keeps the town, locality,
+  street and building fields with any number removed, and a street name taken from the first
+  address line, without the house and flat numbers or words such as flat, floor and entrance. This
+  happens before anything is stored; the full address, the first line itself and the postcode are
+  never stored. A building or area name is kept in `school.student_addresses` only when at least 3
+  students share it, so it cannot point at one family's building. If the first line has no part
+  that looks like a street, no street name is kept. BGA uses Bromcom's fields in its own way (the
+  check found 5 values in street, which look like districts, 42 in building, and the street, house
+  and flat together in the first line), so the model is told to look at the values before grouping.
+- **Age**: year and month of birth ("2013-04"), never the day. The students view adds `age_years`,
+  which can read one year high during the birth month itself.
+- **Gender and house** were already in the copy and are now on `school.students` (house from
+  `StudentFlatView`; 304 of 632 current students have one).
+
+All of it reaches the model through `run_query` (views `students`, `student_sen`,
+`student_sen_needs`, `student_addresses`; migration 0010). The rules tell the model to use SEN only
+when the question is about SEN or support, never in report or parent comments unless asked, and
+never to diagnose; to say that addresses are for school leaders when someone else asks; and to look
+at the address values before grouping. View as a teacher gets the teacher's access, so no addresses.
+The login page's privacy note says what is kept. Medical conditions, ethnicity, nationality,
+religion and contacts stay out. Alternatives considered: full addresses (rejected by the user:
+street level answers where students live); SEN for leadership only (the user chose normal student
+access); the full date of birth for exact ages (rejected: year and month answer age questions
+without keeping the date); a dedicated SEN tool (not needed yet: `run_query` covers counts, lists
+and cross-checks with attendance, and keeps the scope in the database).

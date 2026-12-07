@@ -9,7 +9,10 @@ import { checkSelect } from "@/lib/ai/sqlguard";
 import { BadInputError, result, type DataResult, type Scope } from "./types";
 
 export const QUERY_VIEWS = [
-  "students(id, full_name, first_name, last_name, year_group_id, tutor_group_id, on_roll, joined_on, left_on) -- count on_roll = true unless asked about leavers",
+  "students(id, full_name, first_name, last_name, year_group_id, tutor_group_id, on_roll, joined_on, left_on, gender, house, birth_month, age_years) -- count on_roll = true unless asked about leavers; gender: male|female; birth_month: 'YYYY-MM' (the day is not stored); age_years: whole years from birth_month",
+  "student_sen(id, student_id, provision, category, broad_area, starts_on, ends_on, review_on) -- SEN register, one row per provision, as BGA records it; current = ends_on null or in the future",
+  "student_sen_needs(id, student_id, need_type, priority, starts_on, ends_on) -- SEN need types per student; priority as Bromcom records it",
+  "student_addresses(student_id, town, locality, street, building, street_name) -- where students live, street level only (no house or flat numbers); whole-school access only. Bromcom's address fields as BGA fills them in (street may hold the district, building the neighbourhood): look at the values with group by first. building only when 3+ students share it; street_name: the street from the first address line",
   "staff(id, full_name, current, left_on, job_title, staff_type, is_supply) -- Bromcom keeps leavers: count current = true unless asked otherwise",
   "year_groups(id, name, section, sort_order)",
   "tutor_groups(id, name, year_group_id, tutor_staff_id)",

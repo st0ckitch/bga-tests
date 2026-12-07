@@ -94,10 +94,10 @@ describe.skipIf(!hasTestDb)("sync runner (Postgres)", () => {
   it("a failing entity does not stop the rest of the group", async () => {
     // Only Students and Staff exist in the fake server; every other people endpoint 404s.
     const results = await syncGroup(deps(), "people");
-    expect(results).toHaveLength(17);
+    expect(results).toHaveLength(19);
     expect(results.find((r) => r.entity === "Students")?.status).toBe("success");
     expect(results.find((r) => r.entity === "Staff")?.status).toBe("success");
-    expect(results.filter((r) => r.status === "failed").length).toBe(15);
+    expect(results.filter((r) => r.status === "failed").length).toBe(17);
     expect(await lastSuccessfulSync(db)).toBeInstanceOf(Date);
   });
 

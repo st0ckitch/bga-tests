@@ -64,13 +64,41 @@ describe.skipIf(!hasTestDb)("run_query on the database", () => {
       "select s.* from students s where s.full_name ilike '%Lomidze%'",
       "select * from lessons where staff_id = '501'",
       "select * from staff_absences",
+      "select * from student_sen where student_id = '104'",
+      "select * from student_addresses",
     ]) {
       expect((await runQuery(db, DAVID, q)).rows, q).toEqual([]);
     }
   });
 
+  it("SEN follows the student's scope; addresses need whole-school access (D62)", async () => {
+    const EKA: Scope = { classIds: ["1003"], studentIds: [], staffIds: ["503"] };
+    const TUTOR_8A: Scope = { classIds: [], studentIds: ["101", "102"], staffIds: [] };
+    const ids = async (scope: Scope, q: string) => (await runQuery(db, scope, q)).rows.map((r) => String(r.student_id));
+    expect(await ids(FULL_SCOPE, "select student_id from student_sen order by 1")).toEqual(["102", "104"]);
+    expect(await ids(DAVID, "select student_id from student_sen order by 1")).toEqual(["102"]);
+    expect(await ids(DAVID, "select student_id from student_sen_needs order by 1")).toEqual(["102"]);
+    expect(await ids(EKA, "select student_id from student_sen order by 1")).toEqual(["104"]);
+    expect(await ids(TUTOR_8A, "select student_id from student_sen_needs order by 1")).toEqual(["102"]);
+    expect(await ids(FULL_SCOPE, "select student_id from student_addresses order by 1")).toEqual(["101", "102", "103", "104"]);
+    for (const scope of [DAVID, EKA, TUTOR_8A]) {
+      expect(await ids(scope, "select student_id from student_addresses")).toEqual([]);
+      expect((await runQuery(db, scope, "select count(*)::int as n from student_addresses")).rows).toEqual([{ n: 0 }]);
+    }
+    const areas = await runQuery(db, FULL_SCOPE, "select building, count(*)::int as n from student_addresses group by 1 order by 2 desc, 1");
+    expect(areas.rows).toEqual([{ building: "Vake", n: 3 }, { building: null, n: 1 }]);
+  });
+
+  it("students carry gender, house, year and month of birth and age", async () => {
+    const r = await runQuery(db, FULL_SCOPE, "select gender, house, birth_month, age_years from students where id = '101'");
+    const now = new Date();
+    const age = now.getUTCFullYear() - 2013 - (now.getUTCMonth() + 1 < 4 ? 1 : 0);
+    expect(r.rows).toEqual([{ gender: "female", house: "Rustaveli", birth_month: "2013-04", age_years: age }]);
+    expect((await runQuery(db, DAVID, "select count(*)::int as n from students where house is not null")).rows).toEqual([{ n: 2 }]);
+  });
+
   it("cannot read the underlying tables or app tables", async () => {
-    for (const q of ['select * from "school".students', "select * from school .students", "select * from app_users", "select * from bromcom_students", "select * from session_scope"]) {
+    for (const q of ['select * from "school".students', "select * from school .students", "select * from app_users", "select * from bromcom_students", "select * from session_scope", "select * from bromcom_sen_student_needs", "select * from school.student_addresses"]) {
       await expect(runQuery(db, DAVID, q), q).rejects.toBeInstanceOf(BadInputError);
     }
   });

@@ -10,7 +10,7 @@ export type { EntityDef, SyncGroup };
 
 export const SYNC_GROUPS: SyncGroup[] = ["people", "timetable", "attendance", "assessment", "behaviour", "custom"];
 
-/** Every synced entity. Finance, payroll, bank, background checks, safeguarding, medical, SEN, contacts and photos are never synced. */
+/** Every synced entity. Finance, payroll, bank, background checks, safeguarding, medical, contacts and photos are never synced; SEN only as its register, without notes (D62). */
 export const ALL_ENTITIES: EntityDef[] = [
   ...peopleEntities,
   ...timetableEntities,

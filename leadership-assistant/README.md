@@ -87,7 +87,9 @@ What the tests cover (phase 2 adds the last five):
 - Login: only verified `@bga.ge` Workspace accounts are accepted; look-alike domains, subdomains,
   unverified and consumer accounts are refused. Staff matching by email, admin bootstrap, access
   removal when a staff member disappears from Bromcom.
-- Privacy: every sensitive column documented by Bromcom is dropped; needed columns are kept.
+- Privacy: every sensitive column documented by Bromcom is dropped; needed columns are kept. SEN need
+  notes are never stored; addresses are reduced to street level with no numbers, and dates of birth to
+  year and month, before anything is stored (D62).
 - Scheduler: due times, school hours, nightly window, one job at a time, crashed-job timeout.
 - Fixture school end to end (`tests/data.test.ts`): fake API -> sync -> transform -> every data
   function, with hand-counted expected numbers, grade scales never mixed, and scope checks (a
@@ -97,11 +99,15 @@ What the tests cover (phase 2 adds the last five):
   and per scope, the warning line for the model, and Bromcom's own session totals.
 - Users page (`tests/admin-users.test.ts`, D61): adding people before sign-in, leadership roles and
   the scope they give, manual staff links, turning access off and on, and the change log.
+- SEN, addresses and student details (`tests/privacy.test.ts`, `tests/data.test.ts`,
+  `tests/query.test.ts`, D62): street names from real-looking address lines, nothing with a number
+  stored, the SEN register following the student's scope, and addresses only with whole-school access.
 
 ## How data flows
 
 1. **Sync** (`lib/bromcom/sync.ts`): GET each Bromcom endpoint page by page, drop sensitive
-   columns (`privacy.ts`), upsert into the raw table `bromcom_<entity>` (Bromcom ID or row hash
+   columns and reduce a few to a safe form (`privacy.ts`: year and month of birth, street-level
+   address, D62), upsert into the raw table `bromcom_<entity>` (Bromcom ID or row hash
    as key, full row as jsonb, `synced_at`). A full sync also removes rows Bromcom no longer
    returns (with a guard against sudden large drops). Each entity run writes a `sync_runs` row
    with counts and the real column list; every API call goes to `bromcom_call_log`.
@@ -160,6 +166,14 @@ What the tests cover (phase 2 adds the last five):
   have a mark, the model gets the counts and must say how complete the registers are in any
   attendance answer; a lesson without a register is never counted as an absence. The admin Sync
   status page shows the weekly counts and Bromcom's totals under **Registers in Bromcom**.
+- SEN, addresses and student details (D62): the SEN register (provision, broad area of need, need
+  types; no notes) follows the student like other student data. Where students live is kept at
+  street level (town, district or area, street name; no house or flat numbers) and only the
+  principal, senior leadership and admins see it. Students also carry gender, house and year and
+  month of birth, with age worked out from it. The model reaches them through `run_query` (views
+  `student_sen`, `student_sen_needs`, `student_addresses`, `students`), for example "Which areas do
+  our students live in, most common first?" or "How many students are on the SEN register, by broad
+  area of need?".
 - `POST /api/chat` streams newline-delimited JSON events. `lib/ai/chat.ts` runs the tool loop:
   the user's scope is built on the server (`lib/auth/scope.ts`) and passed to every tool; the model
   never sees or sets it. Tools are in `lib/ai/tools.ts`, the rules in `lib/ai/prompt.ts`.

@@ -46,6 +46,8 @@ export interface ContextExtras {
   period?: string;
   /** Which dates the copy holds per area (lib/data/coverage.ts). */
   coverage?: string;
+  /** How complete the registers are in the period, when they are thin (lib/data/registers.ts, D60). */
+  registers?: string;
 }
 
 export function userContext(info: ScopeInfo, today: string, email: string, extras: ContextExtras = {}): string {
@@ -57,5 +59,6 @@ export function userContext(info: ScopeInfo, today: string, email: string, extra
     ...(extras.period ? [extras.period] : []),
     ...(extras.coverage ? [extras.coverage] : []),
     ...(extras.freshness ? [extras.freshness] : []),
+    ...(extras.registers ? [extras.registers] : []),
   ].join("\n");
 }

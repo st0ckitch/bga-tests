@@ -196,6 +196,54 @@ describe.skipIf(!hasTestDb)("phase 2 data pipeline on a fixture school", () => {
     });
   });
 
+  describe("register completeness (D60)", () => {
+    it("weekly lessons with a register and AM/PM marks, up to yesterday", async () => {
+      const r = await data.registerWeeks(db, { range: { from: "2026-09-01", to: "2026-12-31" }, today: TODAY });
+      // 7 lessons that week (the 7 Dec lesson is in the future), 9004 has no register; 5 students on roll x 2 x 4 days.
+      expect(r).toEqual([{ week: "2026-11-02", schoolDays: 4, lessons: 7, withRegister: 6, sessionMarks: 4, sessionsExpected: 40 }]);
+    });
+
+    it("summary within the user's access", async () => {
+      expect(await data.registerSummary(db, FULL_SCOPE, { range: NOV, today: TODAY })).toEqual({
+        from: "2026-11-01", to: "2026-11-30", schoolDays: 4, lessons: 7, withRegister: 6, sessionMarks: 4, sessionsExpected: 40,
+      });
+      // A teacher sees lessons only; their students' AM/PM marks are not theirs to see.
+      expect(await data.registerSummary(db, TAMAR, { range: NOV, today: TODAY })).toMatchObject({ lessons: 4, withRegister: 3, sessionMarks: null, sessionsExpected: null });
+      // A tutor sees AM/PM sessions of their group: 2 students x 2 sessions x 4 days.
+      expect(await data.registerSummary(db, TUTOR_8A, { range: NOV, today: TODAY })).toMatchObject({ lessons: 0, sessionMarks: 4, sessionsExpected: 16 });
+      // Nothing has happened yet in a period that starts today.
+      expect(await data.registerSummary(db, FULL_SCOPE, { range: { from: TODAY, to: "2026-12-31" }, today: TODAY })).toBeNull();
+    });
+
+    it("tells the model only when registers are thin", async () => {
+      const s = await data.registerSummary(db, FULL_SCOPE, { range: NOV, today: TODAY });
+      expect(data.registerLine(s)).toBe(
+        "Registers in Bromcom for 2026-11-01 to 2026-11-30: 6 of 7 timetabled lessons the user can see have a register (85.7%); 4 of 40 expected AM/PM sessions have a mark (10%). " +
+          "Attendance figures cover only the marked lessons and sessions, and a lesson with no register is not an absence. " +
+          "In any attendance answer, say how complete the registers are, and never present the figures as everyone's attendance.",
+      );
+      const full = { from: "2026-11-01", to: "2026-11-30", schoolDays: 4, lessons: 10, withRegister: 10, sessionMarks: 38, sessionsExpected: 40 };
+      expect(data.registerLine(full)).toBeNull();
+      expect(data.registerLine({ ...full, sessionMarks: null, sessionsExpected: null })).toBeNull();
+      expect(data.registerLine(null)).toBeNull();
+    });
+
+    it("sums Bromcom's own year totals per school year", async () => {
+      await db.execute(sql`insert into bromcom_attendance_sessions (id, data, sync_run_id) values
+        ('t1', ${JSON.stringify({ year: "2026", possible: 100, attended: 10, authorised: 1, unauthorised: 2 })}::jsonb, 0),
+        ('t2', ${JSON.stringify({ year: "2025", possible: 300, attended: 290, authorised: 5, unauthorised: 4 })}::jsonb, 0),
+        ('t3', ${JSON.stringify({ year: "2025", possible: "n/a" })}::jsonb, 0)`);
+      try {
+        expect(await data.bromcomSessionTotals(db)).toEqual([
+          { startYear: 2026, students: 1, possible: 100, marked: 13 },
+          { startYear: 2025, students: 2, possible: 300, marked: 299 },
+        ]);
+      } finally {
+        await db.execute(sql`delete from bromcom_attendance_sessions where id in ('t1', 't2', 't3')`);
+      }
+    });
+  });
+
   describe("sample case 3: marks", () => {
     it("Summative 2 in 8 Blue Maths: average and distribution on its own grade set", async () => {
       const r = await data.getAssessmentSummary(db, FULL_SCOPE, { assessmentName: "Summative 2", classId: "1001" });

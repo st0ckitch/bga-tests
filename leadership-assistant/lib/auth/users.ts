@@ -38,7 +38,8 @@ export async function loadSessionUser(db: Db, userId: number): Promise<SessionUs
   const [u] = await db.select().from(appUsers).where(eq(appUsers.id, userId));
   if (!u) return null;
   const roles = await db.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, u.id));
-  return { id: u.id, email: u.email, name: u.name, bromcomStaffId: u.bromcomStaffId, roles: roles.map((r) => r.role), active: u.active };
+  // Blocked on the Users page (D61): signed out at the next check, whatever else is true.
+  return { id: u.id, email: u.email, name: u.name, bromcomStaffId: u.bromcomStaffId, roles: roles.map((r) => r.role), active: u.active && !u.blockedAt };
 }
 
 /**
@@ -67,7 +68,8 @@ export async function upsertUserOnLogin(
   const patch: Partial<typeof appUsers.$inferInsert> = { lastLoginAt: new Date() };
   if (!user.name && input.name) patch.name = input.name;
   // Match on first login, and again if access was removed (the staff record may have a new ID).
-  if (!user.bromcomStaffId || !user.active) {
+  // Never for a blocked user: only an admin turns their access back on (D61).
+  if (!user.blockedAt && (!user.bromcomStaffId || !user.active)) {
     const staffId = await matchStaffByEmail(db, email);
     if (staffId) {
       patch.bromcomStaffId = staffId;

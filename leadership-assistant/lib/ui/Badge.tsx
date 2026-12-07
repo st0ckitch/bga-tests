@@ -7,10 +7,11 @@ const TONES: Record<string, string> = {
   neutral: "bg-surface text-muted ring-line",
 };
 
+/** With no children the status word is shown, capitalised; children are shown as written. */
 export function Badge({ status, children }: { status: string; children?: React.ReactNode }) {
   const tone = TONES[status] ?? TONES.neutral;
   return (
-    <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium capitalize ring-1 ring-inset ${tone}`}>
+    <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${children === undefined ? "capitalize" : ""} ring-1 ring-inset ${tone}`}>
       {status === "running" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}
       {children ?? status}
     </span>

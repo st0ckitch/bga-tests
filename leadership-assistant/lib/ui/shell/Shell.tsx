@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { initials } from "../format";
-import { IconChat, IconGrid, IconLogout, IconSync, IconX } from "../icons";
+import { IconChat, IconGrid, IconLogout, IconSync, IconUsers, IconX } from "../icons";
 import { roleLabel } from "../roles";
 import { ChatList } from "./ChatList";
 import { ShellContext } from "./ShellContext";
@@ -32,7 +32,12 @@ export function Shell({ user, preview, signOut, children }: { user: ShellUser; p
   const nav = [
     { href: "/", label: "Assistant", Icon: IconChat, active: pathname === "/" },
     { href: "/overview", label: "Overview", Icon: IconGrid, active: pathname.startsWith("/overview") },
-    ...(user.isAdmin ? [{ href: "/admin/sync", label: "Sync status", Icon: IconSync, active: pathname.startsWith("/admin") }] : []),
+    ...(user.isAdmin
+      ? [
+          { href: "/admin/sync", label: "Sync status", Icon: IconSync, active: pathname.startsWith("/admin/sync") },
+          { href: "/admin/users", label: "Users", Icon: IconUsers, active: pathname.startsWith("/admin/users") },
+        ]
+      : []),
   ];
 
   return (

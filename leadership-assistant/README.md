@@ -19,10 +19,10 @@ Claude API (phase 3), hosted on Railway (app + Postgres). Assumptions are listed
 ## Layout
 
 ```
-app/            pages and API routes (login, home, admin/sync, api/auth, api/cron/sync)
+app/            pages and API routes (login, home, overview, admin/sync, admin/users, api/auth, api/cron/sync)
 lib/bromcom/    API client (GET only), entity registry (one file per group), privacy filter, sync
                 runner, scheduler, column mapping and transform into the data model
-lib/auth/       Google sign-in, @bga.ge rule, user matching and roles
+lib/auth/       Google sign-in, @bga.ge rule, user matching, roles and scope, the Users page (admin.ts)
 lib/data/       data access layer: the only code that reads school data; applies the user's scope
 lib/ai/         system prompt, tools, chat loop, SQL guard, suggestions, cost
 db/             Drizzle schema (raw Bromcom tables, app tables; data model in schema "school") and migrations
@@ -50,7 +50,8 @@ tests/          unit + Postgres integration tests (golden questions come in phas
    (and `https://<your-domain>/api/auth/callback/google` for production). Put the ID and secret in
    `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`, and generate `AUTH_SECRET` with `openssl rand -base64 32`.
    Add your own email to `ADMIN_EMAILS` to get the admin role. A pilot user without a bga.ge account
-   is let in by naming their exact Google address in `ALLOWED_EMAILS` (DECISIONS D52).
+   is let in by naming their exact Google address in `ALLOWED_EMAILS` (DECISIONS D52). Leadership
+   roles are given on the admin **Users** page (D61).
 5. Bromcom: copy the v2 path and the two header names from the Partner Portal **API Documentation**
    page into `BROMCOM_API_PATH`, `BROMCOM_APP_ID_HEADER`, `BROMCOM_APP_SECRET_HEADER`, and the app's
    ID and secret into `BROMCOM_APP_ID` / `BROMCOM_APP_SECRET`. Keep `BROMCOM_SCHOOL_ID=20001` (sandbox).
@@ -92,6 +93,10 @@ What the tests cover (phase 2 adds the last five):
   function, with hand-counted expected numbers, grade scales never mixed, and scope checks (a
   teacher cannot get another teacher's class by any of the functions).
 - Name search with Georgian input, typos, leavers and out-of-scope students.
+- Register completeness (`tests/data.test.ts`, D60): lessons and AM/PM sessions with a mark per week
+  and per scope, the warning line for the model, and Bromcom's own session totals.
+- Users page (`tests/admin-users.test.ts`, D61): adding people before sign-in, leadership roles and
+  the scope they give, manual staff links, turning access off and on, and the change log.
 
 ## How data flows
 
@@ -111,6 +116,7 @@ What the tests cover (phase 2 adds the last five):
 | --- | --- |
 | `getAttendance`, `getLateStudents`, `getAbsenceLimit` | attendance by student/class/year/tutor group/section/week, lates, 30% rule |
 | `getMissingRegisters`, `getRegisterCompletion` | lessons without a register, completion by teacher |
+| `registerWeeks`, `registerSummary`, `bromcomSessionTotals` | how complete the registers are: lessons and AM/PM sessions with a mark, and Bromcom's own totals (D60) |
 | `getResults`, `getAssessmentSummary`, `getMissingMarks`, `getMarkCompletion`, `getGradeDrops`, `getAutomaticU` | marks, averages and distributions per grade set, completeness, sign-off readiness, drops, automatic U |
 | `getBehaviour`, `getBehaviourEvents` | behaviour totals and events |
 | `getTimetable`, `getCover`, `getStaffAbsences` | lessons, cover, staff absence |
@@ -120,7 +126,7 @@ What the tests cover (phase 2 adds the last five):
 ## Chat (phase 3) and the dashboard shell
 
 - The app is a dashboard (DECISIONS.md D57): a navy sidebar with the navigation (**Assistant**,
-  **Overview**, **Sync status** for admins), the recent chats with **New chat**, and the signed-in
+  **Overview**, and for admins **Sync status** and **Users**), the recent chats with **New chat**, and the signed-in
   user with **Sign out**; a top bar on every page with a **Data as of** menu that shows when each copy
   of Bromcom was taken (`GET /api/freshness`, reloaded every minute and after each answer); and the
   page beside it. The open chat is in the URL (`/?chat=<id>`), so reloads, the back button and the
@@ -134,7 +140,9 @@ What the tests cover (phase 2 adds the last five):
   absence limit, cover today), attendance by week this school year, attendance by year group (whole
   school) or by class (everyone else), and the two attention lists. Every number goes through
   `lib/data` with the user's scope, and every tile links to the question that gives the detail, so the
-  dashboard and the assistant always agree. Code: `lib/overview/index.ts`; UI in `lib/ui/`.
+  dashboard and the assistant always agree. Code: `lib/overview/index.ts`; UI in `lib/ui/`. When
+  fewer than 90% of lessons have a register (D60), the attendance tile says what share do instead of
+  a trend, and the weekly chart says how many lessons of the year have one.
 - **Period** (DECISIONS.md D58): every chat is about a period, chosen with the pill under the
   question box: one week (Monday to Sunday), a date range, or a school year from 2022/23 to the
   current one, which is the default. The period goes with every question, is stored on the chat and
@@ -146,12 +154,25 @@ What the tests cover (phase 2 adds the last five):
   from September 2026) and AM/PM registration marks (`level=session`, table `school.session_marks`;
   what Bromcom holds for 2025/26). Session marks follow the student: tutors see their tutees, heads of
   section their section, leadership the whole school, and subject teachers none.
+- Registers (D60): BGA's Bromcom has a register for only a small share of this school year's lessons
+  and AM/PM sessions (checked 7 Dec 2026 against Bromcom's own totals, so the gap is at source, not in
+  the sync). When fewer than 90% of the lessons or sessions the user can see in the chat's period
+  have a mark, the model gets the counts and must say how complete the registers are in any
+  attendance answer; a lesson without a register is never counted as an absence. The admin Sync
+  status page shows the weekly counts and Bromcom's totals under **Registers in Bromcom**.
 - `POST /api/chat` streams newline-delimited JSON events. `lib/ai/chat.ts` runs the tool loop:
   the user's scope is built on the server (`lib/auth/scope.ts`) and passed to every tool; the model
   never sees or sets it. Tools are in `lib/ai/tools.ts`, the rules in `lib/ai/prompt.ts`.
 - Every question goes to `audit_log` with the tools called, row counts, tokens and cost.
 - Admins (and preview mode) can **View as** any teacher (top bar of the Assistant page) to check what
   they would see; an amber bar names who is being viewed as, with **Back to myself**.
+- **Users** (`/admin/users`, admins only, D61): everyone in the app with their Bromcom staff record,
+  roles, last sign-in and status. An admin can add a person before their first sign-in, give or take
+  away leadership roles (principal and senior leadership see the whole school; a head of section
+  their year groups; a head of department their departments or subjects), link a staff record by
+  hand when the emails differ, turn access off or back on, and open the app as that person. Teacher
+  and tutor come from Bromcom and admin from `ADMIN_EMAILS` only. Every change is logged
+  (`admin_changes`) and listed on the page.
 - Settings: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (default `claude-opus-5-5`), `ANTHROPIC_EFFORT`
   (default `medium`), `RATE_LIMIT_PER_HOUR` (60), `DAILY_COST_CAP_USD` (25).
 

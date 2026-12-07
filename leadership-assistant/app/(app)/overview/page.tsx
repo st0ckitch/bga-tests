@@ -54,7 +54,15 @@ export default async function OverviewPage() {
             </section>
 
             <section className="grid gap-4 lg:grid-cols-2" aria-label="Charts">
-              <Card title="Attendance by week" subtitle="This school year, % of lesson marks present or late" flush>
+              <Card
+                title="Attendance by week"
+                subtitle={
+                  data.registersYear
+                    ? `This school year, % of lesson marks present or late. Only ${data.registersYear.pct}% of lessons (${data.registersYear.withRegister.toLocaleString("en-GB")} of ${data.registersYear.lessons.toLocaleString("en-GB")}) have a register in Bromcom, so this covers those lessons only.`
+                    : "This school year, % of lesson marks present or late"
+                }
+                flush
+              >
                 {data.weekly.length > 1 ? (
                   <DataChart title="Attendance by week" chart="line" x="week" y={["attendancePct"]} rows={data.weekly} embedded />
                 ) : (

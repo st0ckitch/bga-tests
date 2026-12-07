@@ -17,6 +17,7 @@ import type { ScopeInfo } from "@/lib/auth/scope";
 import { tbilisiInstant } from "@/lib/bromcom/schedule";
 import type { SyncDeps } from "@/lib/bromcom/sync";
 import { coverageLine, dataCoverage } from "@/lib/data/coverage";
+import { registerLine, registerSummary } from "@/lib/data/registers";
 import { costUsd, type Usage } from "./cost";
 import { freshnessLine, TurnFreshness } from "./freshness";
 import { defaultPeriod, periodContext, samePeriod, type Period } from "./period";
@@ -286,7 +287,15 @@ export async function runTurn(input: TurnInput): Promise<{ chatId: string; turnI
   const ctx: ToolContext = { db, info, today: input.today, results: [], display: [], freshness };
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
     { type: "text", text: RULES, cache_control: { type: "ephemeral" } },
-    { type: "text", text: userContext(info, input.today, email, { period: periodContext(period, input.today), coverage: coverageLine(await dataCoverage(db)), freshness: await freshnessLine(db) }) },
+    {
+      type: "text",
+      text: userContext(info, input.today, email, {
+        period: periodContext(period, input.today),
+        coverage: coverageLine(await dataCoverage(db)),
+        freshness: await freshnessLine(db),
+        registers: (await registersFor(db, info, period, input.today)) ?? undefined,
+      }),
+    },
   ];
 
   let answer = "";
@@ -394,4 +403,14 @@ export async function loadChat(db: Db, email: string, chatId: string) {
   if (!c) return null;
   const turns = await db.select().from(chatTurns).where(eq(chatTurns.chatId, chatId)).orderBy(asc(chatTurns.id));
   return { chat: c, turns };
+}
+
+/** The register completeness line for the chat's period (D60); a failure never blocks a question. */
+async function registersFor(db: Db, info: ScopeInfo, period: Period, today: string): Promise<string | null> {
+  try {
+    return registerLine(await registerSummary(db, info.scope, { range: { from: period.from, to: period.to }, today }));
+  } catch (e) {
+    console.error("[chat] register summary failed", e);
+    return null;
+  }
 }

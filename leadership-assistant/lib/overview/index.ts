@@ -16,6 +16,9 @@ import {
   getMissingRegisters,
   NoAccessError,
   query,
+  registersThin,
+  registerSummary,
+  share,
   type AbsenceLimitRow,
   type MissingRegisterRow,
 } from "@/lib/data";
@@ -40,6 +43,8 @@ export interface Overview {
   tiles: Tile[];
   /** Attendance % by week this school year. */
   weekly: { week: string; attendancePct: number | null }[];
+  /** This school year so far, when registers are thin (D60): attendance covers only marked lessons. */
+  registersYear: { lessons: number; withRegister: number; pct: number } | null;
   /** Attendance % this month by year group (whole school) or by class (everyone else). */
   breakdown: { by: "year group" | "class"; rows: { label: string; attendancePct: number | null; lessons: number }[] };
   overLimit: AbsenceLimitRow[];
@@ -68,7 +73,7 @@ export async function overview(db: Db, info: ScopeInfo, today: string): Promise<
   const sevenDays = lastDays(today, 7);
   const todayOnly = { from: today, to: today };
 
-  const [attWeek, attPrev, lates, missing, behaviour, limit, coverToday, coverWeek, weekly, breakdown, counts] = await Promise.all([
+  const [attWeek, attPrev, lates, missing, behaviour, limit, coverToday, coverWeek, weekly, breakdown, counts, regWeek, regYear] = await Promise.all([
     safe("attendance this week", () => getAttendance(db, scope, { range: week, groupBy: "total" })),
     safe("attendance last week", () => getAttendance(db, scope, { range: prevWeek, groupBy: "total" })),
     safe("late students", () => getLateStudents(db, scope, { range: month, minLates: 3 })),
@@ -80,6 +85,8 @@ export async function overview(db: Db, info: ScopeInfo, today: string): Promise<
     safe("attendance by week", () => getAttendance(db, scope, { range: schoolYear(today), groupBy: "week" })),
     safe("attendance breakdown", () => getAttendance(db, scope, { range: month, groupBy: whole ? "year_group" : "class" })),
     safe("counts", () => rollCounts(db, info)),
+    safe("registers this week", () => registerSummary(db, scope, { range: week, today })),
+    safe("registers this year", () => registerSummary(db, scope, { range: schoolYear(today), today })),
   ]);
 
   const tiles: Tile[] = [];
@@ -87,12 +94,22 @@ export async function overview(db: Db, info: ScopeInfo, today: string): Promise<
   const w = attWeek?.rows[0];
   const p = attPrev?.rows[0];
   const wp = w?.attendancePct ?? null;
+  // Registers missing for most lessons: the % covers only the marked ones, so say that instead of a trend.
+  const thinWeek = !!regWeek && regWeek.lessons > 0 && registersThin({ ...regWeek, sessionMarks: null, sessionsExpected: null });
   tiles.push({
     key: "attendance",
     label: "Attendance this week",
     value: w && w.lessons > 0 ? pct(wp) : null,
-    note: !attWeek ? "No access" : !w || w.lessons === 0 ? "No lessons recorded yet this week" : p && p.attendancePct !== null ? `${p.attendancePct <= (wp ?? 0) ? "Up from" : "Down from"} ${pct(p.attendancePct)} last week` : `${w.lessons.toLocaleString("en-GB")} lesson marks`,
-    tone: wp === null ? "neutral" : wp >= 95 ? "good" : wp >= 90 ? "neutral" : wp >= 85 ? "warn" : "bad",
+    note: !attWeek
+      ? "No access"
+      : !w || w.lessons === 0
+        ? "No lessons recorded yet this week"
+        : thinWeek
+          ? `Only ${share(regWeek!.withRegister, regWeek!.lessons)}% of lessons so far have a register`
+          : p && p.attendancePct !== null
+            ? `${p.attendancePct <= (wp ?? 0) ? "Up from" : "Down from"} ${pct(p.attendancePct)} last week`
+            : `${w.lessons.toLocaleString("en-GB")} lesson marks`,
+    tone: wp === null || thinWeek ? "neutral" : wp >= 95 ? "good" : wp >= 90 ? "neutral" : wp >= 85 ? "warn" : "bad",
     ask: whole ? "Whole-school attendance by year group this week" : "Show attendance for my classes this week",
   });
 
@@ -148,6 +165,10 @@ export async function overview(db: Db, info: ScopeInfo, today: string): Promise<
     today,
     tiles,
     weekly: (weekly?.rows ?? []).filter((r) => r.label).map((r) => ({ week: r.label as string, attendancePct: r.attendancePct })),
+    registersYear:
+      regYear && regYear.lessons > 0 && registersThin({ ...regYear, sessionMarks: null, sessionsExpected: null })
+        ? { lessons: regYear.lessons, withRegister: regYear.withRegister, pct: share(regYear.withRegister, regYear.lessons) }
+        : null,
     breakdown: {
       by: whole ? "year group" : "class",
       rows: (breakdown?.rows ?? [])

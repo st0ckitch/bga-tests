@@ -171,6 +171,9 @@ export const appUsers = pgTable("app_users", {
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  /** Access turned off on the Users page (D61). Unlike `active`, sign-in never turns it back on. */
+  blockedAt: timestamp("blocked_at", { withTimezone: true }),
+  blockedBy: text("blocked_by"),
 });
 
 export const userRoles = pgTable(
@@ -187,6 +190,21 @@ export const userRoles = pgTable(
     source: text("source").notNull(),
   },
   (t) => [uniqueIndex("user_roles_user_role_idx").on(t.userId, t.role)],
+);
+
+/** Every change made on the Users page (D61): who changed whose access, when, and what. */
+export const adminChanges = pgTable(
+  "admin_changes",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    adminEmail: text("admin_email").notNull(),
+    userEmail: text("user_email").notNull(),
+    /** add_user | grant | revoke | change_scope | link | block | unblock */
+    action: text("action").notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [index("admin_changes_at_idx").on(t.at), index("admin_changes_user_idx").on(t.userEmail, t.at)],
 );
 
 /* ------------------------------------------------------------------------------------------------

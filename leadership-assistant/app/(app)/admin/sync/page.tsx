@@ -9,11 +9,13 @@ import { startFullSyncNow, startHistoryLoadNow } from "@/lib/bromcom/run";
 import { historyJobs, historyJobYear } from "@/lib/bromcom/schedule";
 import { modelTableNames } from "@/lib/bromcom/transform";
 import { COVERAGE_LABELS, dataCoverage, type Coverage } from "@/lib/data/coverage";
-import { describeDays } from "@/lib/ai/period";
+import { bromcomSessionTotals, REGISTER_WARN_PCT, registerWeeks, share, type BromcomSessionTotal, type RegisterWeek } from "@/lib/data/registers";
+import { describeDays, schoolYearLabel, schoolYearOf, schoolYearPeriod } from "@/lib/ai/period";
+import { todayTbilisi } from "@/lib/auth/current";
 import { Badge } from "@/lib/ui/Badge";
 import { Card } from "@/lib/ui/Card";
 import { ageTone, formatRelativeTbilisi, formatTbilisi, FRESH_HOURS } from "@/lib/ui/format";
-import { IconHistory, IconPlay } from "@/lib/ui/icons";
+import { IconAlert, IconHistory, IconPlay } from "@/lib/ui/icons";
 import { session } from "@/lib/ui/shell/session";
 import { TopBar } from "@/lib/ui/shell/TopBar";
 
@@ -86,6 +88,96 @@ function duration(a: Date, b: Date | null): string {
 const th = "px-3 py-2 text-left font-medium whitespace-nowrap";
 const td = "px-3 py-2 align-top";
 
+const fmt = (v: number) => v.toLocaleString("en-GB");
+const weekLabel = (monday: string) => new Date(`${monday}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** A thin single-hue meter with the share and the counts as text, so the bar is never the only carrier. */
+function Meter({ part, whole }: { part: number; whole: number }) {
+  if (whole <= 0) return <span className="text-muted">none expected</span>;
+  const pct = share(part, whole);
+  return (
+    <div className="flex items-center gap-2.5">
+      <div className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-line sm:w-24" aria-hidden="true">
+        <div className="h-full rounded-full bg-navy-600" style={{ width: `${Math.min(100, pct)}%` }} />
+      </div>
+      <span className="w-12 tabular-nums text-ink">{pct}%</span>
+      <span className="hidden tabular-nums text-xs text-muted sm:inline">
+        {fmt(part)} of {fmt(whole)}
+      </span>
+    </div>
+  );
+}
+
+/** Lessons with a register and AM/PM sessions with a mark, per week this school year (D60). */
+function RegistersCard({ weeks, totals, year }: { weeks: RegisterWeek[]; totals: BromcomSessionTotal[]; year: number }) {
+  const sum = (k: keyof RegisterWeek) => weeks.reduce((a, w) => a + (w[k] as number), 0);
+  const lessons = sum("lessons");
+  const marked = sum("withRegister");
+  const sessions = sum("sessionsExpected");
+  const sessionMarks = sum("sessionMarks");
+  const thin = (lessons > 0 && share(marked, lessons) < REGISTER_WARN_PCT) || (sessions > 0 && share(sessionMarks, sessions) < REGISTER_WARN_PCT);
+  const own = (y: number) => totals.find((t) => t.startYear === y);
+  const ownLine = (t: BromcomSessionTotal | undefined, label: string) =>
+    t && t.possible > 0 ? `${label}: ${fmt(t.possible - t.marked)} of ${fmt(t.possible)} possible sessions have no mark (${share(t.possible - t.marked, t.possible)}%)` : null;
+  const ownParts = [ownLine(own(year), `${schoolYearLabel(year)} so far`), ownLine(own(year - 1), schoolYearLabel(year - 1))].filter(Boolean);
+
+  return (
+    <Card title="Registers in Bromcom" subtitle={`${schoolYearLabel(year)} up to yesterday: lessons with a register and AM/PM sessions with a mark, newest week first`} flush>
+      {thin && (
+        <div className="flex gap-3 border-b border-line bg-amber-50/60 px-4 py-3 text-[13px] text-ink">
+          <IconAlert size={16} className="mt-0.5 shrink-0 text-amber-600" />
+          <div className="space-y-1">
+            <p>
+              <strong className="font-semibold">Most registers are missing.</strong> {fmt(marked)} of {fmt(lessons)} lessons have a register ({share(marked, lessons)}%), and{" "}
+              {fmt(sessionMarks)} of {fmt(sessions)} AM/PM sessions have a mark ({share(sessionMarks, sessions)}%).
+            </p>
+            <p className="text-muted">
+              Every attendance figure covers only the marked lessons and sessions, and the assistant says so in its answers.
+              {ownParts.length ? ` Bromcom's own totals show the same gaps, so they are in Bromcom itself, not in this copy: ${ownParts.join("; ")}.` : ""}
+            </p>
+          </div>
+        </div>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full text-[13px]">
+          <thead className="bg-surface text-muted">
+            <tr>
+              <th className={th}>Week starting</th>
+              <th className={`${th} text-right`}>Days</th>
+              <th className={th}>Lessons with a register</th>
+              <th className={th}>AM/PM sessions with a mark</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...weeks].reverse().map((w) => (
+              <tr key={w.week} className="border-t border-line">
+                <td className={`${td} whitespace-nowrap font-medium text-ink`}>{weekLabel(w.week)}</td>
+                <td className={`${td} text-right tabular-nums`}>{w.schoolDays}</td>
+                <td className={td}>
+                  <Meter part={w.withRegister} whole={w.lessons} />
+                </td>
+                <td className={td}>
+                  <Meter part={w.sessionMarks} whole={w.sessionsExpected} />
+                </td>
+              </tr>
+            ))}
+            {!weeks.length && (
+              <tr>
+                <td colSpan={4} className="px-3 py-6 text-center text-muted">
+                  No timetabled lessons yet this school year.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="border-t border-line px-3 py-2 text-xs text-muted">
+        Lessons count when their class has students. Expected sessions are students on roll today x 2 x school days.{!thin && ownParts.length ? ` Bromcom's own totals: ${ownParts.join("; ")}.` : ""}
+      </p>
+    </Card>
+  );
+}
+
 export default async function SyncStatusPage() {
   const { user } = await session();
   if (!user.isAdmin) redirect("/");
@@ -105,6 +197,10 @@ export default async function SyncStatusPage() {
     ? await db.selectDistinctOn([syncJobs.job]).from(syncJobs).where(sql`${syncJobs.job} like 'history-%'`).orderBy(syncJobs.job, desc(syncJobs.startedAt))
     : [];
   const runOf = (name: string) => historyRuns.find((r) => r.job === name) as JobRow | undefined;
+  // Register completeness this school year (D60).
+  const today = todayTbilisi(now);
+  const year = schoolYearOf(today);
+  const [regWeeks, ownTotals] = await Promise.all([registerWeeks(db, { range: schoolYearPeriod(year), today }), bromcomSessionTotals(db)]);
 
   return (
     <>
@@ -133,6 +229,8 @@ export default async function SyncStatusPage() {
             <p className="mt-2 text-xs text-muted">Logged since the start; GET only</p>
           </div>
         </section>
+
+        <RegistersCard weeks={regWeeks} totals={ownTotals} year={year} />
 
         <Card title="Recent jobs" subtitle="One job runs at a time. A full sync runs in the background; reload to see progress." flush>
           <table className="w-full text-[13px]">
@@ -200,7 +298,7 @@ export default async function SyncStatusPage() {
                 return (
                   <tr key={h.name} className="border-t border-line">
                     <td className={`${td} font-medium text-ink`}>{historyJobYear(h.name)}</td>
-                    <td className={td}>{run ? <Badge status={run.status} /> : <Badge status="neutral">not loaded yet</Badge>}</td>
+                    <td className={td}>{run ? <Badge status={run.status} /> : <Badge status="neutral">Not loaded yet</Badge>}</td>
                     <td className={`${td} text-xs text-muted`}>{jobRows(run) || (run ? "" : "Loads on the next tick, one year at a time")}</td>
                     <td className={`${td} whitespace-nowrap`}>{run?.finishedAt ? formatTbilisi(run.finishedAt) : ""}</td>
                   </tr>

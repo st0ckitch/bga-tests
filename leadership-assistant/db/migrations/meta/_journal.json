@@ -64,6 +64,13 @@
       "when": 1796543991678,
       "tag": "0008_period_and_session_marks",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796635253726,
+      "tag": "0009_users_admin",
+      "breakpoints": true
     }
   ]
 }

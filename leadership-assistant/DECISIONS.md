@@ -519,3 +519,57 @@ subject teacher sees none, because their access is to their classes' lessons, no
 day. Year group and tutor group are the student's current ones, as Bromcom gives no history of them.
 Known limits: "present" on an AM/PM mark means present at registration, not in every lesson, and the
 Overview tiles still use lesson marks only.
+
+**D60. Register completeness: the gap is in Bromcom itself (7 Dec 2026).** Asked what to improve
+next, the first recommendation was to find out why attendance looked thin this school year, since
+every attendance answer depends on it; the user said go. A probe against BGA's Bromcom (counts
+only, no student data) compared three sources: the `Attendances` rows the app syncs,
+`StudentAttendanceByWeek`, and Bromcom's own `AttendanceSessions` totals. All three agree, so the
+gap is in Bromcom, not in the sync or the API. Bromcom's own count for 2026/27 up to the probe:
+62,478 possible AM/PM sessions, of which 8,509 have a mark (7,598 present, 199 authorised and 712
+unauthorised absence) and 53,969 (86.4%) have none. For 2025/26: 173,902 possible, 173,187 marked,
+715 (0.4%) without a mark. Lesson registers this year: none in September (about 1,450 lessons a
+week), 273 of 1,448 and 539 of 1,143 in the two October weeks before half term, and 3 to 58 a week
+since (of 1,100 to 1,400). Staff taking any register: none in September, 48 and 51 in the October
+weeks, 2 to 13 a week since. AM/PM marks: about 5,000 a week last year for about 500 students; this
+year 2,360 and 4,710 in the October weeks, then 28 to 673 a week. So registers have mostly not been
+taken in Bromcom since the October half term (or are taken somewhere else), and any attendance
+figure for this year covers only the few marked lessons and sessions.
+
+What the app now does (`lib/data/registers.ts`): it counts, per week and for any period, the
+timetabled lessons of classes with students that have any mark, and the AM/PM marks against two per
+on-roll student per school day. The admin Sync status page has a **Registers in Bromcom** card (the
+weekly counts, newest first, with Bromcom's own totals for this year and last, and a warning when
+most are missing). On the Overview, the attendance tile says what share of this week's lessons have
+a register instead of a trend, and the weekly chart says how many of the year's lessons have one.
+In the chat, when fewer than 90% of the lessons or sessions the user can see in the chat's period
+have a mark, the model gets a line with the counts and the rule to say how complete the registers
+are in any attendance answer and never to present the figures as everyone's attendance; a lesson
+without a register is not an absence. The counts follow the user's scope like every other figure.
+Whether staff should take registers in Bromcom is BGA's decision; the app only reports it.
+Alternatives considered: hiding attendance until registers are complete (rejected: the marked
+lessons are real data, and leaders may want them); counting an unmarked lesson as an absence
+(rejected: it would be wrong).
+
+**D61. A Users page for admins (7 Dec 2026).** The pilot needs leadership roles (principal, senior
+leadership, heads of section and of department), and until now they could only be set in the
+database. The new admin page **Users** (`/admin/users`, in the sidebar for admins) lists everyone in
+the app with their Bromcom staff record, roles, last sign-in and status, filtered by everyone,
+leadership roles, not linked to Bromcom, and no access. An admin can add a person by email before
+their first sign-in, so a role is ready when they arrive (the address must pass the sign-in rule,
+and the staff record with the same email is linked at once); give or take away leadership roles,
+with year groups for a head of section and departments or subjects for a head of department (only
+ids that exist are kept, and each needs at least one); link a staff record by hand when the emails
+differ (current staff only, one person per record); turn a person's access off or back on; and open
+the app as that person sees it (the View as of the Assistant). Teacher and tutor still come from
+Bromcom alone, and admin from `ADMIN_EMAILS` alone: nobody can make an admin from the page, an admin
+named in `ADMIN_EMAILS` cannot be turned off from it, and nobody can turn off their own access.
+Turning access off sets `blocked_at` and `blocked_by` on the user (migration 0009). Every request
+reads the user again, so data access stops at once; the sign-in session ends within five minutes,
+and signing in again does not turn access back on. Every change goes to the new table
+`admin_changes` (when, which admin, whose access, what, with the old and new scope when a scope
+changes) and is listed on the page and on each person's page. Each server action checks admin
+again. Alternatives considered: giving admin from the page (rejected: one admin could then lock out
+the others; Railway stays the one place); deleting users (rejected: their chats and the audit log
+refer to them, and turning access off does the job); editing teacher or tutor (rejected: Bromcom is
+the source, and the next sync would undo it).

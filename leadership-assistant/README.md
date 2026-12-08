@@ -25,6 +25,8 @@ lib/bromcom/    API client (GET only), entity registry (one file per group), pri
 lib/auth/       Google sign-in, @bga.ge rule, user matching, roles and scope, the Users page (admin.ts)
 lib/data/       data access layer: the only code that reads school data; applies the user's scope
 lib/ai/         system prompt, tools, chat loop, SQL guard, suggestions, cost
+lib/pdf/        a chat as a PDF to share: fonts, markdown, tables, charts, the document, the download
+assets/fonts/   fonts for PDFs (Noto Sans, Noto Sans Georgian, DejaVu Sans) with their licences
 db/             Drizzle schema (raw Bromcom tables, app tables; data model in schema "school") and migrations
 docs/           Bromcom v2 columns from Bromcom's published API description
 scripts/        migrate, sync and inspect CLIs
@@ -141,6 +143,13 @@ What the tests cover (phase 2 adds the last five):
   show their steps while they run ("Looking up attendance", "Refreshing behaviour from Bromcom"), a
   **Stop** button, sortable tables with a filter box and **CSV** download, charts with a **Table**
   view, **Copy answer**, and a "How I got this" footer that leads with the data's as-of time.
+- **Download PDF** (D63, top bar of an open chat): the whole chat as an A4 PDF to share, made on the
+  server from the saved chat (`GET /api/chats/<id>/pdf`, owner only): title, period with dates,
+  every question and answer with its tables (up to 500 rows each), charts with their values, and the
+  "Data as of" lines, with a confidentiality line and page numbers on every page. Each download is
+  in the audit log (outcome `exported`), does not count as a question, and is limited to 30 an hour.
+  To check the layout without the app, render a chat with `renderChatPdf` from `lib/pdf/chatPdf.ts`
+  and look at the pages (`pdftoppm -png`).
 - **Overview** (`/overview`): headline tiles (attendance this week against last week, students late
   3 or more times, lessons without a register, negative behaviour events, students over the 30%
   absence limit, cover today), attendance by week this school year, attendance by year group (whole
@@ -177,7 +186,8 @@ What the tests cover (phase 2 adds the last five):
 - `POST /api/chat` streams newline-delimited JSON events. `lib/ai/chat.ts` runs the tool loop:
   the user's scope is built on the server (`lib/auth/scope.ts`) and passed to every tool; the model
   never sees or sets it. Tools are in `lib/ai/tools.ts`, the rules in `lib/ai/prompt.ts`.
-- Every question goes to `audit_log` with the tools called, row counts, tokens and cost.
+- Every question goes to `audit_log` with the tools called, row counts, tokens and cost; so does
+  every PDF download (outcome `exported`, no tokens).
 - Admins (and preview mode) can **View as** any teacher (top bar of the Assistant page) to check what
   they would see; an amber bar names who is being viewed as, with **Back to myself**.
 - **Users** (`/admin/users`, admins only, D61): everyone in the app with their Bromcom staff record,

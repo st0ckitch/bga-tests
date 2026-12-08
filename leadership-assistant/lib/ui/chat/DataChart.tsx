@@ -4,21 +4,9 @@ import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { IconChart, IconTable } from "../icons";
 import { TableGrid } from "./DataTable";
-import { cell, header } from "./format";
+import { cell, header, SERIES, tickLabel } from "./format";
 
-/**
- * Categorical series colours, in a fixed order (slot 1 is the school's blue). Checked with the dataviz
- * palette validator on a white surface: lightness band, chroma, adjacent CVD separation and the
- * normal-vision floor all pass; the light slots are under 3:1 contrast, which the table view covers.
- */
-export const SERIES = ["#2f5597", "#f47230", "#00b894", "#f2a600"];
 const INK = { axis: "#666666", baseline: "#c2c2c2", grid: "#e7e7e7", label: "#475569" };
-
-const isIsoDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
-/** Axis and tooltip labels: ISO dates as "2 Nov", everything else as a cell. */
-export function tickLabel(v: unknown): string {
-  return isIsoDate(v) ? new Date(`${v}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : cell(v);
-}
 
 function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: ReadonlyArray<{ name?: string | number; value?: unknown; color?: string }>; label?: unknown }) {
   if (!active || !payload?.length) return null;

@@ -620,3 +620,47 @@ street level answers where students live); SEN for leadership only (the user cho
 access); the full date of birth for exact ages (rejected: year and month answer age questions
 without keeping the date); a dedicated SEN tool (not needed yet: `run_query` covers counts, lists
 and cross-checks with attendance, and keeps the scope in the database).
+
+**D63. A chat as a PDF to share (8 Dec 2026).** The user asked for a way to download a chat as a PDF
+so it can be shared with others. An open chat with at least one saved answer now has **Download
+PDF** in the Assistant's top bar (`GET /api/chats/<id>/pdf`). The server builds the file from the
+saved chat with pdfmake (`lib/pdf/`): A4, the school's name and the chat's title, the period with its
+dates (so a reader who never saw the picker knows which dates the answers cover), how many questions
+and when they were asked, and who exported it and when (Tbilisi time). Then every question with its
+time; the answer, drawn like the app draws it (headings, lists, tables, quotes and code; links as
+text only; raw HTML as text); the result tables, up to 500 rows each with a note when there were
+more; charts as vector graphics in the app's series colours, with a legend for two or more series,
+the value at the end of each line and the values in a table under the chart (up to 40 points, as a
+printed chart has no tooltip); the period above a question when it changed; and the "Data as of" and
+"How I got this" lines. A line chart whose values sit in a narrow band (attendance between 88% and
+95%) does not start at zero, so the trend shows; bars always do. Every page says "Confidential: BGA
+school data. Share only with staff who need it." with the page number, from page 2 a header repeats
+the title, and each question is a bookmark. A question is never left alone at the bottom of a page,
+and a table's header row repeats on every page.
+- Only the chat's owner can download it, as with opening it (anyone else gets 404).
+- Every download is written to `audit_log` with outcome `exported` (who, which chat, when, how long),
+  so it is on record who took school data out of the app as a file. Downloads do not count towards
+  the hourly question limit; they have their own limit of 30 an hour per user, as each one is
+  rendered on the server.
+- The file is made from the stored chat, not asked again, so it shows what the user saw with the
+  same as-of times. The button waits while an answer is being written.
+- Fonts are in `assets/fonts` (Noto Sans and Noto Sans Georgian under the SIL Open Font License,
+  DejaVu Sans for symbols under its own free licence; the licence files are next to them) and are
+  read once into memory; pdfmake is told never to fetch a URL or read a file while rendering. Text is
+  split into runs by font, so Georgian and symbols such as arrows print; common emoji become plain
+  symbols (a green tick becomes ✓) and a character no font has is left out rather than drawn as a box.
+- The file is named `bga-chat-<title>-<date>.pdf` in plain Latin letters (Georgian transliterated as
+  in name search), because some browsers, systems and mail programs turn other characters into
+  "download" or junk.
+- New libraries, all MIT: pdfmake (with pdfkit) for the PDF, fontkit to check which font has a
+  character, and unified with remark-parse (already used by the chat's markdown) to read the answer.
+  No new service: a 21-page test chat with a 500-row table renders in about 1.5 s.
+
+Alternatives considered: the browser's Print to PDF (rejected: the sidebar and buttons print, page
+breaks cut tables and charts, and nothing is recorded); a headless browser on the server (rejected:
+a much larger image and slower to start, a change of stack); making the PDF in the browser (rejected:
+it could not be recorded on the server, and every user would download the fonts); a link to the chat
+in the app (not now: it only works for signed-in staff and needs its own design for who may open
+which chat; a PDF can go to anyone the user chooses, which is why every page says it is
+confidential).
+

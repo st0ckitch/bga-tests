@@ -97,7 +97,8 @@ export async function checkLimits(db: Db, email: string, now = new Date()): Prom
   const [{ n }] = (await db
     .select({ n: sql<number>`count(*)::int` })
     .from(auditLog)
-    .where(and(eq(auditLog.userEmail, email), gte(auditLog.at, new Date(now.getTime() - 3600_000)), sql`${auditLog.outcome} <> 'limited'`))) as { n: number }[];
+    // Refused attempts and PDF downloads (lib/pdf/export.ts) are logged too but are not questions.
+    .where(and(eq(auditLog.userEmail, email), gte(auditLog.at, new Date(now.getTime() - 3600_000)), sql`${auditLog.outcome} not in ('limited', 'exported')`))) as { n: number }[];
   if (n >= perHour) return `You have reached the limit of ${perHour} questions per hour. Please try again a little later.`;
   const [{ c }] = (await db
     .select({ c: sql<number>`coalesce(sum(${auditLog.costUsd}), 0)::float8` })

@@ -20,3 +20,17 @@ export function cell(v: unknown): string {
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
+
+/**
+ * Categorical series colours, in a fixed order (slot 1 is the school's blue). Checked with the dataviz
+ * palette validator on a white surface: lightness band, chroma, adjacent CVD separation and the
+ * normal-vision floor all pass; the light slots are under 3:1 contrast, which the table view covers.
+ * Shared by the chart in the app and the chart in a PDF export.
+ */
+export const SERIES = ["#2f5597", "#f47230", "#00b894", "#f2a600"];
+
+const isIsoDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+/** Axis and tooltip labels: ISO dates as "2 Nov", everything else as a cell. */
+export function tickLabel(v: unknown): string {
+  return isIsoDate(v) ? new Date(`${v}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : cell(v);
+}

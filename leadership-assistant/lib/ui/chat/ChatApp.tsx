@@ -6,6 +6,7 @@ import { defaultPeriod, periodLabel, samePeriod, type Period } from "@/lib/ai/pe
 import { IconCalendar, IconCheck, IconCopy } from "../icons";
 import { Composer } from "./Composer";
 import { DataChart } from "./DataChart";
+import { useExportableChat } from "./ChatExport";
 import { DataTable } from "./DataTable";
 import { EmptyState } from "./EmptyState";
 import { HowFooter } from "./HowFooter";
@@ -65,6 +66,8 @@ function Chat({ suggestions, greeting, access, today }: Props) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const chatIdRef = useRef<string | null>(null);
+  /** The open chat once it is saved, for the PDF button (chatIdRef is what requests use). */
+  const [openChat, setOpenChat] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const seq = useRef(0);
   const bottom = useRef<HTMLDivElement>(null);
@@ -80,6 +83,7 @@ function Chat({ suggestions, greeting, access, today }: Props) {
   const reset = useCallback(() => {
     abortRef.current?.abort();
     chatIdRef.current = null;
+    setOpenChat(null);
     setTurns([]);
     setPeriod(defaultPeriod(today));
     setBusy(false);
@@ -107,6 +111,7 @@ function Chat({ suggestions, greeting, access, today }: Props) {
         if (cancelled) return;
         abortRef.current?.abort();
         chatIdRef.current = chatParam;
+        setOpenChat(chatParam);
         seq.current = data.turns.length;
         setPeriod(data.chat.period ?? defaultPeriod(today));
         setTurns(data.turns.map((t, i) => ({ id: i, question: t.question, answer: t.answer, display: t.display, period: t.period, steps: [] })));
@@ -132,6 +137,9 @@ function Chat({ suggestions, greeting, access, today }: Props) {
   useEffect(() => {
     if (stick.current) bottom.current?.scrollIntoView({ block: "end" });
   }, [turns]);
+
+  // The chat can be downloaded as a PDF once it has a saved answer (D63).
+  useExportableChat(!loading && turns.some((t) => !t.pending && (t.answer || t.display.length > 0)) ? openChat : null, busy);
 
   async function ask(question: string) {
     const q = question.trim();
@@ -172,6 +180,7 @@ function Chat({ suggestions, greeting, access, today }: Props) {
           if (e.type === "meta") {
             if (!chatIdRef.current) {
               chatIdRef.current = e.chatId;
+              setOpenChat(e.chatId);
               window.history.replaceState(null, "", `/?chat=${e.chatId}`);
             }
             if (e.period) setPeriod((p) => (samePeriod(p, e.period) ? p : e.period));

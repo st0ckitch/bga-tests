@@ -269,7 +269,7 @@ export const auditLog = pgTable(
     cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
     costUsd: numeric("cost_usd", { precision: 10, scale: 5, mode: "number" }).notNull().default(0),
     durationMs: integer("duration_ms"),
-    outcome: text("outcome").notNull(), // answered | refused | limited | error
+    outcome: text("outcome").notNull(), // answered | refused | limited | error | exported (a PDF download, D63)
     error: text("error"),
   },
   (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_user_at_idx").on(t.userEmail, t.at)],

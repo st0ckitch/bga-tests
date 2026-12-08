@@ -8,6 +8,7 @@ import { describeScope } from "@/lib/auth/scope";
 import { tbilisiParts } from "@/lib/bromcom/schedule";
 import { accessSummary } from "@/lib/ui/access";
 import { ChatApp } from "@/lib/ui/chat/ChatApp";
+import { ChatExportProvider, ChatPdfButton } from "@/lib/ui/chat/ChatExport";
 import { IconEye } from "@/lib/ui/icons";
 import { FreshnessMenu } from "@/lib/ui/shell/FreshnessMenu";
 import { session } from "@/lib/ui/shell/session";
@@ -48,13 +49,14 @@ export default async function HomePage() {
   const first = (info.staffName ?? user.name ?? "").split(" ")[0];
 
   return (
-    <>
+    <ChatExportProvider>
       <TopBar title="Assistant" subtitle="Ask about attendance, marks, behaviour, timetables and cover">
         {user.isAdmin && (
           <form action={setViewAs} className="hidden md:block">
             <ViewAsSelect staff={staff} value={user.viewAs ?? ""} roles={user.roles} />
           </form>
         )}
+        <ChatPdfButton />
         <FreshnessMenu isAdmin={user.isAdmin} />
       </TopBar>
       {user.viewAs && (
@@ -73,6 +75,6 @@ export default async function HomePage() {
         </div>
       )}
       <ChatApp key={user.viewAs ?? "self"} suggestions={suggestionsFor(info.roles)} greeting={greetingFor(new Date(), first)} access={accessSummary(info)} today={todayTbilisi()} />
-    </>
+    </ChatExportProvider>
   );
 }

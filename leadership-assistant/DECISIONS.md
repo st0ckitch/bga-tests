@@ -598,6 +598,12 @@ addresses. The user then asked to add SEN, addresses and other student details, 
   that looks like a street, no street name is kept. BGA uses Bromcom's fields in its own way (the
   check found 5 values in street, which look like districts, 42 in building, and the street, house
   and flat together in the first line), so the model is told to look at the values before grouping.
+  After the first load on 7 Dec (checked again on 8 Dec, counts only): every address value is in
+  Latin script; street holds 5 districts (the largest with 270 of 377 students); building keeps 21
+  area names that 3 or more students share (the largest with 84); and 362 students have a street
+  name, spread over about 264 streets written 291 ways, with at most 7 students on one street. As
+  street names are typed by hand, the model is also told to count obvious spelling variants
+  together and say so.
 - **Age**: year and month of birth ("2013-04"), never the day. The students view adds `age_years`,
   which can read one year high during the birth month itself.
 - **Gender and house** were already in the copy and are now on `school.students` (house from

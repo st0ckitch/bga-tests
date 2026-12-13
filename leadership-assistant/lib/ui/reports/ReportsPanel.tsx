@@ -11,38 +11,136 @@ interface Student {
   detail: string | null;
 }
 
-type PeriodChoice = "year" | "30" | "custom";
+/** A period offered in a list: a school year, a semester or a week. */
+export interface Choice {
+  label: string;
+  from: string;
+  to: string;
+}
 
-const shift = (day: string, n: number) => {
-  const d = new Date(`${day}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
+type Kind = "week" | "semester" | "year" | "custom";
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const nice = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 const FIELD = "h-9 rounded-lg border border-line bg-white px-2.5 text-[13px] text-ink outline-none transition focus:border-navy-400 focus:ring-2 focus:ring-navy-100";
+const LABEL = "mb-1 block text-xs font-medium text-muted";
 
-/** The two reports of the Reports page: choose what the report is about, then download it. */
-export function ReportsPanel({ today, yearStart, weeks, covers }: { today: string; yearStart: string; weeks: { monday: string; label: string; days: string }[]; covers: string }) {
+interface Props {
+  today: string;
+  /** 1 September of the first school year the copy has attendance for. */
+  earliest: string;
+  /** Newest first. */
+  years: Choice[];
+  semesters: Choice[];
+  weeks: Choice[];
+  covers: string;
+  /** The first day the copy has lesson registers for; earlier periods use AM/PM registration. */
+  lessonsFrom: string | null;
+}
+
+/** The reports of the Reports page: choose what the report is about, then download it. */
+export function ReportsPanel(p: Props) {
   return (
     <>
-      <StudentBrief today={today} yearStart={yearStart} />
-      <WeeklyAttendance weeks={weeks} covers={covers} />
+      <StudentBrief {...p} />
+      <Attendance {...p} />
     </>
   );
 }
 
-function StudentBrief({ today, yearStart }: { today: string; yearStart: string }) {
+/**
+ * Period controls shared by both reports: the kind of period, then which one. Returns the chosen
+ * dates, or null while custom dates are not a valid period.
+ */
+function usePeriod(p: Props, kinds: Kind[], start: Kind, idPrefix: string) {
+  const [kind, setKind] = useState<Kind>(start);
+  // Last week is the usual weekly report: this week is still running.
+  const [week, setWeek] = useState(p.weeks[1]?.from ?? p.weeks[0]?.from ?? "");
+  const [semester, setSemester] = useState(p.semesters[0]?.from ?? "");
+  const [year, setYear] = useState(p.years[0]?.from ?? "");
+  const [from, setFrom] = useState(p.years[0]?.from ?? p.today);
+  const [to, setTo] = useState(p.today);
+
+  const list = kind === "week" ? p.weeks : kind === "semester" ? p.semesters : p.years;
+  const picked = kind === "week" ? week : kind === "semester" ? semester : year;
+  const setPicked = kind === "week" ? setWeek : kind === "semester" ? setSemester : setYear;
+  const choice = list.find((c) => c.from === picked) ?? null;
+  const customOk = DAY.test(from) && DAY.test(to) && from <= to && from <= p.today && from >= p.earliest;
+  const range = kind === "custom" ? (customOk ? { from, to } : null) : choice ? { from: choice.from, to: choice.to } : null;
+  const names: Record<Kind, string> = { week: "A week", semester: "A semester", year: "A school year", custom: "Choose dates" };
+
+  const controls = (
+    <>
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor={`${idPrefix}-kind`} className={LABEL}>
+            Period
+          </label>
+          <select id={`${idPrefix}-kind`} value={kind} onChange={(e) => setKind(e.target.value as Kind)} className={FIELD}>
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {names[k]}
+              </option>
+            ))}
+          </select>
+        </div>
+        {kind === "custom" ? (
+          <>
+            <div>
+              <label htmlFor={`${idPrefix}-from`} className={LABEL}>
+                From
+              </label>
+              <input id={`${idPrefix}-from`} type="date" value={from} min={p.earliest} max={p.today} onChange={(e) => setFrom(e.target.value)} className={FIELD} />
+            </div>
+            <div>
+              <label htmlFor={`${idPrefix}-to`} className={LABEL}>
+                To
+              </label>
+              <input id={`${idPrefix}-to`} type="date" value={to} min={p.earliest} onChange={(e) => setTo(e.target.value)} className={FIELD} />
+            </div>
+          </>
+        ) : (
+          <div>
+            <label htmlFor={`${idPrefix}-which`} className={LABEL}>
+              {kind === "week" ? "Week" : kind === "semester" ? "Semester" : "School year"}
+            </label>
+            <select id={`${idPrefix}-which`} value={picked} onChange={(e) => setPicked(e.target.value)} className={FIELD}>
+              {list.map((c) => (
+                <option key={c.from} value={c.from}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+      {kind === "custom" && !customOk && <p className="mt-2 text-xs text-red-700">Choose a start date from {nice(p.earliest)} on that is not after the end date or after today.</p>}
+      {kind === "semester" && <p className="mt-2 text-xs text-muted">Semester 1 is 1 September to 31 December and semester 2 is 1 January to 30 June. For other dates use &ldquo;Choose dates&rdquo;.</p>}
+    </>
+  );
+  return { range, controls, label: kind === "custom" ? null : (choice?.label ?? null) };
+}
+
+/** A line under the period when it has no lesson registers, so the reader knows which marks the report uses. */
+function RegistrationNote({ range, lessonsFrom }: { range: { from: string; to: string } | null; lessonsFrom: string | null }) {
+  if (!range || (lessonsFrom && range.to >= lessonsFrom)) return null;
+  return (
+    <p className="mt-2 text-xs text-muted">
+      The copy has no lesson registers for this period{lessonsFrom ? ` (they start on ${nice(lessonsFrom)})` : ""}, so the report uses the AM/PM registration of each school day. Tutors, heads of section and school leaders see it.
+    </p>
+  );
+}
+
+function StudentBrief(p: Props) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<Student[]>([]);
   const [note, setNote] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
   const [student, setStudent] = useState<Student | null>(null);
-  const [choice, setChoice] = useState<PeriodChoice>("year");
-  const [from, setFrom] = useState(yearStart);
-  const [to, setTo] = useState(today);
   const latest = useRef(0);
+  const period = usePeriod(p, ["year", "semester", "custom"], "year", "brief");
 
   useEffect(() => {
     const text = q.trim();
@@ -73,9 +171,9 @@ function StudentBrief({ today, yearStart }: { today: string; yearStart: string }
     return () => clearTimeout(timer);
   }, [q]);
 
-  const range = choice === "year" ? { from: yearStart, to: today } : choice === "30" ? { from: shift(today, -29), to: today } : { from, to };
-  const valid = range.from <= range.to && range.to <= today && /^\d{4}-\d{2}-\d{2}$/.test(range.from) && /^\d{4}-\d{2}-\d{2}$/.test(range.to);
-  const href = student ? `/api/reports/pdf?${new URLSearchParams({ kind: "student_brief", student: student.id, from: range.from, to: range.to })}` : "";
+  // A brief never runs past today.
+  const range = period.range ? { from: period.range.from, to: period.range.to > p.today ? p.today : period.range.to } : null;
+  const href = student && range ? `/api/reports/pdf?${new URLSearchParams({ kind: "student_brief", student: student.id, from: range.from, to: range.to })}` : "";
 
   return (
     <Card title="Student brief" subtitle="One student on one page: attendance, marks, behaviour and the school's rules that apply. For a parent meeting or a pastoral review.">
@@ -91,7 +189,7 @@ function StudentBrief({ today, yearStart }: { today: string; yearStart: string }
         </div>
       ) : (
         <div>
-          <label htmlFor="report-student" className="mb-1 block text-xs font-medium text-muted">
+          <label htmlFor="report-student" className={LABEL}>
             Student
           </label>
           <div className="relative max-w-md">
@@ -122,37 +220,10 @@ function StudentBrief({ today, yearStart }: { today: string; yearStart: string }
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div>
-          <label htmlFor="report-period" className="mb-1 block text-xs font-medium text-muted">
-            Period
-          </label>
-          <select id="report-period" value={choice} onChange={(e) => setChoice(e.target.value as PeriodChoice)} className={FIELD}>
-            <option value="year">This school year so far</option>
-            <option value="30">Last 30 days</option>
-            <option value="custom">Choose dates</option>
-          </select>
-        </div>
-        {choice === "custom" && (
-          <>
-            <div>
-              <label htmlFor="report-from" className="mb-1 block text-xs font-medium text-muted">
-                From
-              </label>
-              <input id="report-from" type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} className={FIELD} />
-            </div>
-            <div>
-              <label htmlFor="report-to" className="mb-1 block text-xs font-medium text-muted">
-                To
-              </label>
-              <input id="report-to" type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} className={FIELD} />
-            </div>
-          </>
-        )}
-      </div>
-      {!valid && <p className="mt-2 text-xs text-red-700">Choose a start date that is not after the end date, and an end date no later than today.</p>}
+      <div className="mt-4">{period.controls}</div>
+      <RegistrationNote range={range} lessonsFrom={p.lessonsFrom} />
 
-      {student && valid ? (
+      {student && range ? (
         <ReportCard title={`Student brief: ${student.name}`} description={[student.detail, `${nice(range.from)} to ${nice(range.to)}`].filter(Boolean).join(" · ")} href={href} />
       ) : (
         !student && <p className="mt-3 text-xs text-muted">Choose a student to get the download.</p>
@@ -161,23 +232,23 @@ function StudentBrief({ today, yearStart }: { today: string; yearStart: string }
   );
 }
 
-function WeeklyAttendance({ weeks, covers }: { weeks: { monday: string; label: string; days: string }[]; covers: string }) {
-  // Last week is the usual report: this week is still running.
-  const [monday, setMonday] = useState(weeks[1]?.monday ?? weeks[0]?.monday ?? "");
-  const week = weeks.find((w) => w.monday === monday);
+function Attendance(p: Props) {
+  const period = usePeriod(p, ["week", "semester", "year", "custom"], "week", "attendance");
+  const range = period.range;
+  const days = range ? (Date.parse(range.to) - Date.parse(range.from)) / 86_400_000 + 1 : 0;
+  const tooLong = days > 366;
   return (
-    <Card title="Weekly attendance report" subtitle="One school week against the week before: by day, by year group or class, the most absent and late students, the 30% absence limit and registers.">
-      <label htmlFor="report-week" className="mb-1 block text-xs font-medium text-muted">
-        Week
-      </label>
-      <select id="report-week" value={monday} onChange={(e) => setMonday(e.target.value)} className={FIELD}>
-        {weeks.map((w) => (
-          <option key={w.monday} value={w.monday}>
-            {w.label === w.days || w.label.startsWith("Week of") ? w.days : `${w.label} (${w.days})`}
-          </option>
-        ))}
-      </select>
-      {week && <ReportCard title="Weekly attendance report" description={`Week of ${week.days} · ${covers}`} href={`/api/reports/pdf?${new URLSearchParams({ kind: "weekly_attendance", week: week.monday })}`} />}
+    <Card title="Attendance report" subtitle="A week, a semester, a school year or any dates: the total, the trend, year groups or classes, the most absent and late students, the 30% absence limit and registers. A week is compared with the week before.">
+      {period.controls}
+      {tooLong && <p className="mt-2 text-xs text-red-700">An attendance report covers one school year at most. Choose a shorter period.</p>}
+      <RegistrationNote range={range} lessonsFrom={p.lessonsFrom} />
+      {range && !tooLong && (
+        <ReportCard
+          title={days === 7 && period.label ? "Weekly attendance report" : "Attendance report"}
+          description={`${period.label ?? `${nice(range.from)} to ${nice(range.to)}`} · ${p.covers}`}
+          href={`/api/reports/pdf?${new URLSearchParams({ kind: "attendance", from: range.from, to: range.to })}`}
+        />
+      )}
     </Card>
   );
 }

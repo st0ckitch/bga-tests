@@ -23,7 +23,9 @@ Postgres only, never Bromcom directly, and the Bromcom client is read-only (GET 
   "How I got this" footer with the data's as-of time, a period picker (week, date range or school
   year), and the whole chat as a PDF.
 - **Reports** (`/reports`, and `create_report` in the chat): fixed-layout PDFs made on download, a
-  student brief and a weekly attendance report (`lib/reports/`, DECISIONS D64).
+  student brief and an attendance report for a week, semester, school year or any dates
+  (`lib/reports/`, DECISIONS D64, D65). Periods without lesson registers (before autumn 2026) are
+  reported from the AM/PM registration.
 - **Overview** (`/overview`): headline tiles and charts (attendance, lates, lessons without a
   register, behaviour, 30% absence limit, cover today); each tile links to the matching question.
 - **Admin**: Sync status (sync runs, past school years, registers in Bromcom) and Users (roles,

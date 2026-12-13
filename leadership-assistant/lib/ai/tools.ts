@@ -11,7 +11,7 @@ import * as data from "@/lib/data";
 import { BadInputError, NoAccessError, type DataMeta, type DataResult } from "@/lib/data";
 import { QUERY_VIEWS, runQuery } from "@/lib/data/query";
 import { AUTO_MAX_AGE_MS, FORCED_MIN_AGE_MS, REFRESH_AREAS, type RefreshArea } from "@/lib/bromcom/refresh";
-import { checkSpec, coversText, REPORT_KINDS, REPORT_NAMES, reportHref, type ReportSpec } from "@/lib/reports/spec";
+import { checkSpec, coversText, describeAttendancePeriod, isWeek, REPORT_KINDS, REPORT_NAMES, reportHref, type ReportSpec } from "@/lib/reports/spec";
 import { AREA_LABELS, describeFreshness, type TurnFreshness } from "./freshness";
 import { describeDays } from "./period";
 
@@ -333,16 +333,15 @@ export const TOOLS = [
   tool({
     name: "create_report",
     description:
-      "Give the user a PDF file to download, print or share: a fixed-layout report made by the app. kind=student_brief: one student on one page (attendance, marks, behaviour and the school's rules that fired) for a period; needs student_id, and from/to default to this school year so far. kind=weekly_attendance: one school week (Monday to Sunday) for everything the user may see: attendance against the week before, by day and by year group or class, the most absent and late students, the 30% absence limit and registers; week is any date in that week and defaults to this week. Call it when the user asks for a PDF, a report, a file, a brief or something to print or share about a student or about attendance in a week. A download card appears under your answer; the file is made when the user presses it.",
+      "Give the user a PDF file to download, print or share: a fixed-layout report made by the app. kind=student_brief: one student on one page (attendance, marks, behaviour and the school's rules that fired) for a period; needs student_id, and from/to default to this school year so far. kind=attendance: attendance for everything the user may see over any period up to one school year: a week (pass its Monday as from and its Sunday as to; it is compared with the week before), a month, a semester (semester 1 is 1 September to 31 December, semester 2 is 1 January to 30 June, unless the user gives other dates), a school year (1 September to 31 August) or any dates; with no dates it is this week. It shows the total, the trend, year groups or classes, the most absent and late students, the 30% absence limit and registers, and uses AM/PM registration by itself for periods the copy has no lesson registers for. Call it when the user asks for a PDF, a report, a file, a brief or something to print or share about a student or about attendance. A download card appears under your answer; the file is made when the user presses it.",
     schema: z.object({
       kind: z.enum(REPORT_KINDS),
       student_id: id.optional().describe("student_brief only: from find_student"),
-      from: date.optional().describe("student_brief only: first day"),
-      to: date.optional().describe("student_brief only: last day (inclusive)"),
-      week: date.optional().describe("weekly_attendance only: any date in the week"),
+      from: date.optional().describe("First day of the period"),
+      to: date.optional().describe("Last day of the period (inclusive)"),
     }),
     run: async (ctx, i) => {
-      const spec = checkSpec({ kind: i.kind, studentId: i.student_id, from: i.from, to: i.to, week: i.week }, ctx.today);
+      const spec = checkSpec({ kind: i.kind, studentId: i.student_id, from: i.from, to: i.to }, ctx.today);
       let title = REPORT_NAMES[spec.kind];
       let description: string;
       if (spec.kind === "student_brief") {
@@ -350,9 +349,8 @@ export const TOOLS = [
         title = `Student brief: ${student.name}`;
         description = [[student.yearGroup, student.tutorGroup].filter(Boolean).join(" / "), describeDays(spec.from, spec.to)].filter(Boolean).join(" · ");
       } else {
-        const sunday = new Date(`${spec.week}T12:00:00Z`);
-        sunday.setUTCDate(sunday.getUTCDate() + 6);
-        description = `Week of ${describeDays(spec.week, sunday.toISOString().slice(0, 10))} · ${coversText(ctx.info)}`;
+        if (isWeek(spec)) title = "Weekly attendance report";
+        description = `${describeAttendancePeriod(spec)} · ${coversText(ctx.info)}`;
       }
       // One card per report: asking twice in one answer does not show it twice.
       const href = reportHref(spec);

@@ -1,5 +1,5 @@
 /**
- * Fixed-layout PDF reports (DECISIONS.md D64): a student brief and a weekly attendance report.
+ * Fixed-layout PDF reports (DECISIONS.md D64): a student brief and an attendance report for a week or any longer period.
  * A report is described by a small spec (which report, which student or week), carried in the
  * download link. The file is made on the server when the link is opened, with the scope of the
  * person opening it, so a link passed to a colleague shows only what that colleague may see.
@@ -19,9 +19,9 @@ import { normalizeName } from "@/lib/data/translit";
 import { renderPdf } from "@/lib/pdf/chatPdf";
 import { EXPORTS_PER_HOUR } from "@/lib/pdf/export";
 import { formatTbilisi } from "@/lib/ui/format";
-import { coversText, REPORT_NAMES, type ReportSpec } from "./spec";
+import { coversText, describeAttendancePeriod, isWeek, REPORT_NAMES, type ReportSpec } from "./spec";
 import { studentBriefData, studentBriefDocument } from "./studentBrief";
-import { weeklyAttendanceData, weeklyAttendanceDocument } from "./weeklyAttendance";
+import { attendanceReportData, attendanceReportDocument } from "./attendanceReport";
 
 export * from "./spec";
 
@@ -57,11 +57,12 @@ export async function buildReport(db: Db, user: Pick<CurrentUser, "email" | "nam
       pdf: await renderPdf(doc),
     };
   }
-  const data = await weeklyAttendanceData(db, info.scope, { monday: spec.week, today });
-  const doc = weeklyAttendanceDocument(data, { preparedBy, covers: coversText(info), now, asOf: await asOfLine(db, ["attendance"]) });
+  const range: DateRange = { from: spec.from, to: spec.to };
+  const data = await attendanceReportData(db, info.scope, { range, today });
+  const doc = attendanceReportDocument(data, { preparedBy, covers: coversText(info), today, now, asOf: await asOfLine(db, ["attendance"]) });
   return {
-    title: `Weekly attendance report: week of ${describeDays(data.week.from, data.week.to)} (${coversText(info)})`,
-    filename: `bga-weekly-attendance-${spec.week}.pdf`,
+    title: `Attendance report: ${describeAttendancePeriod(range)} (${coversText(info)}; ${data.level === "lesson" ? "lesson registers" : "AM/PM registration"})`,
+    filename: isWeek(range) ? `bga-weekly-attendance-${spec.from}.pdf` : `bga-attendance-${spec.from}-to-${spec.to}.pdf`,
     pdf: await renderPdf(doc),
   };
 }

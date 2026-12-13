@@ -109,24 +109,39 @@ export function studentBriefDocument(d: StudentBriefData, ctx: BriefContext): TD
   const a = d.attendance;
   const b = d.behaviour;
   const marked = a?.lessons ?? 0;
-  const head: ReportTile[] = [
-    {
-      label: "Lesson attendance",
-      value: marked > 0 ? pct(a!.attendancePct) : null,
-      note: marked > 0 ? `${plural(marked, "marked lesson")}: ${count(a!.present)} present, ${count(a!.late)} late, ${count(a!.absent)} absent` : "No lesson marks in this period",
-      tone: marked > 0 ? attendanceTone(a!.attendancePct) : "neutral",
-    },
-    { label: "Lessons missed", value: marked > 0 ? count(a!.absent) : null, note: marked > 0 ? `${pct(a!.absencePct) ?? "0.0%"} of marked lessons` : "No lesson marks in this period", tone: "neutral" },
-    { label: "Late to lessons", value: marked > 0 ? count(a!.late) : null, note: marked > 0 ? "Counted as present" : "No lesson marks in this period", tone: (a?.late ?? 0) >= 3 ? "warn" : "neutral" },
-    {
-      label: "Behaviour events",
-      value: count(b?.events ?? 0),
-      note: `${count(b?.positive ?? 0)} positive, ${count(b?.negative ?? 0)} negative${b && b.points ? `, ${count(b.points)} points` : ""}`,
-      tone: (b?.negative ?? 0) >= 3 ? "warn" : "neutral",
-    },
-  ];
+  // A period with no lesson registers (BGA before September 2026): the headline is the AM/PM registration instead.
+  const daily = marked === 0 && d.session && d.session.sessions > 0 ? d.session : null;
+  const none = "No lesson marks in this period";
+  const head: ReportTile[] = daily
+    ? [
+        {
+          label: "Registration attendance",
+          value: pct(daily.attendancePct),
+          note: `${plural(daily.sessions, "AM/PM session")}: ${count(daily.present)} present, ${count(daily.late)} late, ${count(daily.absent)} absent`,
+          tone: attendanceTone(daily.attendancePct),
+        },
+        { label: "Sessions missed", value: count(daily.absent), note: `${pct(daily.absencePct) ?? "0.0%"} of AM/PM sessions`, tone: "neutral" },
+        { label: "Late to registration", value: count(daily.late), note: "Counted as present", tone: daily.late >= 3 ? "warn" : "neutral" },
+      ]
+    : [
+        {
+          label: "Lesson attendance",
+          value: marked > 0 ? pct(a!.attendancePct) : null,
+          note: marked > 0 ? `${plural(marked, "marked lesson")}: ${count(a!.present)} present, ${count(a!.late)} late, ${count(a!.absent)} absent` : none,
+          tone: marked > 0 ? attendanceTone(a!.attendancePct) : "neutral",
+        },
+        { label: "Lessons missed", value: marked > 0 ? count(a!.absent) : null, note: marked > 0 ? `${pct(a!.absencePct) ?? "0.0%"} of marked lessons` : none, tone: "neutral" },
+        { label: "Late to lessons", value: marked > 0 ? count(a!.late) : null, note: marked > 0 ? "Counted as present" : none, tone: (a?.late ?? 0) >= 3 ? "warn" : "neutral" },
+      ];
+  head.push({
+    label: "Behaviour events",
+    value: count(b?.events ?? 0),
+    note: `${count(b?.positive ?? 0)} positive, ${count(b?.negative ?? 0)} negative${b && b.points ? `, ${count(b.points)} points` : ""}`,
+    tone: (b?.negative ?? 0) >= 3 ? "warn" : "neutral",
+  });
 
   const content: Content[] = [tiles(head)];
+  if (daily) content.push(callout("The app's copy has no lesson registers for this period, so attendance here is the AM/PM registration of each school day: two sessions a day, not lessons."));
 
   if (d.registers && registersThin(d.registers) && d.registers.lessons > 0)
     content.push(
@@ -147,7 +162,7 @@ export function studentBriefDocument(d: StudentBriefData, ctx: BriefContext): TD
     content.push(follow("att", dataGrid(["Class", "Lessons", "Present", "Late", "Absent", "Attendance %"], shown.map((r) => ({ Class: r.label ?? "Unknown", Lessons: r.lessons, Present: r.present, Late: r.late, Absent: r.absent, "Attendance %": r.attendancePct })))));
     if (sorted.length > shown.length) content.push(small(`${plural(sorted.length - shown.length, "more class", "more classes")} with higher attendance are in the app.`));
   } else content.push(follow("att", quiet("No lesson marks for this student in this period.")));
-  if (d.session && d.session.sessions > 0)
+  if (d.session && d.session.sessions > 0 && !daily)
     content.push(small(`AM/PM registration (a separate record from lesson marks): ${pct(d.session.attendancePct)} over ${plural(d.session.sessions, "session")}, ${count(d.session.absent)} absent, ${count(d.session.late)} late.`));
 
   if (d.weekly.length >= 3) {

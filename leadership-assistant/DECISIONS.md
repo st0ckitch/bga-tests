@@ -701,3 +701,33 @@ to start with, both A4 in the same fonts, colours and tables as the chat export 
 
 Not built yet, and asked for next: saved and scheduled reports sent by email (needs a mail service
 and a decision on who may receive school data by email), and Excel download of tables.
+
+**D65. The attendance report covers any period, and past years use the AM/PM registration (13 Dec
+2026).** On the live Reports page the user found only the weeks of this school year and no way to
+pick a previous year or a semester.
+
+- **One attendance report, any period.** `weekly_attendance` became `attendance` with `from` and
+  `to`: a week, a semester, a school year or any dates, up to 366 days, from the first school year
+  the app knows to the end of the current one. A named period keeps its full dates in the link, also
+  when it is still running, so it keeps its name; the figures stop at today and the file says so.
+  Old links (`kind=weekly_attendance&week=`) still work and mean the same week.
+- **What changes with the length.** A week keeps the old layout: by day, against the week before,
+  absent from 3 or more lessons, late 2 or more times, the 30% limit since 1 September. A longer
+  period shows attendance by week, no comparison, every student with an absence (most missed first,
+  capped), late 3 or more times, and the 30% limit over the period itself.
+- **Lesson marks first, AM/PM registration where there are none.** BGA took lesson registers only
+  from autumn 2026; 2025/26 has the AM/PM registration only, and there is nothing before September
+  2025. If the period has no lesson marks the reader may see, and the reader may see registration
+  marks (tutors, heads of section, leadership), the report is built from the registration, and
+  says so in the title block, in a boxed note and in the audit log. The two kinds of mark are still
+  never added together (D59): a report is one or the other. A subject teacher gets an empty report
+  for such a period, not other people's data. The student brief does the same with its tiles.
+- **Semesters are assumed** to run 1 September to 31 December and 1 January to 30 June
+  (`semesters()` in `lib/reports/spec.ts`). To be confirmed with the school; one place to change.
+- **Pickers.** The Reports page lists school years, semesters and weeks from the first year with
+  attendance data in the copy (`dataCoverage`), newest first, and says under the picker when the
+  chosen period will come from the registration.
+- **Found on the way:** `/api/coverage` (used by the period picker in the chat) returned 404 on the
+  live app. The route was never in git because `.gitignore` had `coverage`, which also matched
+  `app/api/coverage`. The rule is now `/coverage` and the route is committed.
+- No migration.

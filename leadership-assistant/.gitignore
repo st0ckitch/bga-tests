@@ -5,5 +5,5 @@ node_modules
 .env*.local
 *.tsbuildinfo
 next-env.d.ts
-coverage
+/coverage
 tests/golden/last-run.md

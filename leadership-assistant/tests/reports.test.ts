@@ -6,11 +6,12 @@ import { auditLog } from "@/db/schema";
 import { checkLimits } from "@/lib/ai/chat";
 import { executeTool, type ToolContext } from "@/lib/ai/tools";
 import { buildScope, type ScopeInfo } from "@/lib/auth/scope";
-import { BadInputError, NoAccessError } from "@/lib/data";
+import { BadInputError, getSessionAttendance, NoAccessError } from "@/lib/data";
 import { EXPORTS_PER_HOUR } from "@/lib/pdf/export";
 import { buildReport, checkSpec, coversText, exportReport, reportHref, specFromQuery } from "@/lib/reports";
 import { briefFlags, studentBriefData, studentBriefDocument } from "@/lib/reports/studentBrief";
-import { change, weeklyAttendanceData, weeklyAttendanceDocument } from "@/lib/reports/weeklyAttendance";
+import { attendanceReportData, attendanceReportDocument, attendanceTitle, change } from "@/lib/reports/attendanceReport";
+import { describeAttendancePeriod, isWeek, periodName, semesters } from "@/lib/reports/spec";
 import { hasTestDb } from "./helpers/db";
 import { fixtureDb } from "./helpers/fixtureDb";
 
@@ -36,9 +37,30 @@ describe("report specs", () => {
     expect(checkSpec({ kind: "student_brief", studentId: "101", from: "2026-11-01", to: "2027-08-31" }, TODAY)).toMatchObject({ from: "2026-11-01", to: TODAY });
   });
 
-  it("turns any day into the Monday of its week", () => {
-    expect(checkSpec({ kind: "weekly_attendance", week: "2026-11-05" }, TODAY)).toEqual({ kind: "weekly_attendance", week: "2026-11-02" });
-    expect(checkSpec({ kind: "weekly_attendance" }, TODAY)).toEqual({ kind: "weekly_attendance", week: "2026-11-30" });
+  it("makes an attendance report for a week, a semester, a school year or any dates", () => {
+    // No dates: this week. One day, or a link from before D65: the week that holds it.
+    expect(checkSpec({ kind: "attendance" }, TODAY)).toEqual({ kind: "attendance", from: "2026-11-30", to: "2026-12-06" });
+    expect(checkSpec({ kind: "attendance", from: "2026-11-05" }, TODAY)).toEqual({ kind: "attendance", from: "2026-11-02", to: "2026-11-08" });
+    expect(checkSpec({ kind: "weekly_attendance", week: "2026-11-05" }, TODAY)).toEqual({ kind: "attendance", from: "2026-11-02", to: "2026-11-08" });
+    // A period keeps its dates, also when it runs past today, so it keeps its name.
+    expect(checkSpec({ kind: "attendance", from: "2026-09-01", to: "2027-08-31" }, TODAY)).toEqual({ kind: "attendance", from: "2026-09-01", to: "2027-08-31" });
+    expect(checkSpec({ kind: "attendance", from: "2025-09-01", to: "2025-12-31" }, TODAY)).toEqual({ kind: "attendance", from: "2025-09-01", to: "2025-12-31" });
+  });
+
+  it("names weeks, semesters and school years", () => {
+    expect(isWeek({ from: "2026-11-02", to: "2026-11-08" })).toBe(true);
+    expect(isWeek({ from: "2026-11-03", to: "2026-11-09" })).toBe(false);
+    expect(semesters(2025)).toEqual([
+      { label: "Semester 1 2025/26", from: "2025-09-01", to: "2025-12-31" },
+      { label: "Semester 2 2025/26", from: "2026-01-01", to: "2026-06-30" },
+    ]);
+    expect(periodName({ from: "2025-09-01", to: "2026-08-31" })).toBe("School year 2025/26");
+    expect(periodName({ from: "2026-01-01", to: "2026-06-30" })).toBe("Semester 2 2025/26");
+    expect(periodName({ from: "2025-09-02", to: "2026-08-31" })).toBeNull();
+    expect(describeAttendancePeriod({ from: "2026-11-02", to: "2026-11-08" })).toBe("Week of 2 Nov to 8 Nov 2026");
+    expect(describeAttendancePeriod({ from: "2025-09-01", to: "2025-12-31" })).toBe("Semester 1 2025/26 (1 Sept to 31 Dec 2025)");
+    expect(attendanceTitle({ from: "2025-09-01", to: "2026-08-31" }, TODAY)).toBe("Attendance, school year 2025/26");
+    expect(attendanceTitle({ from: "2026-10-01", to: "2026-10-31" }, TODAY)).toBe("Attendance, 1 Oct to 31 Oct 2026");
   });
 
   it("refuses what it cannot make, with a sentence for the user", () => {
@@ -49,12 +71,16 @@ describe("report specs", () => {
     bad({ kind: "student_brief", studentId: "101", from: "2026-12-10", to: "2026-12-20" });
     bad({ kind: "student_brief", studentId: "101", from: "2026-11-31", to: "2026-12-01" });
     bad({ kind: "student_brief", studentId: "101", from: "2019-09-01", to: "2026-12-01" });
-    bad({ kind: "weekly_attendance", week: "2026-12-14" });
-    bad({ kind: "weekly_attendance", week: "next week" });
+    bad({ kind: "attendance", from: "2026-12-14", to: "2026-12-20" });
+    bad({ kind: "attendance", from: "next week", to: "2026-12-20" });
+    bad({ kind: "attendance", from: "2026-11-08", to: "2026-11-02" });
+    bad({ kind: "attendance", from: "2019-09-01", to: "2019-12-31" });
+    bad({ kind: "attendance", from: "2025-01-01", to: "2026-08-31" });
+    bad({ kind: "attendance", from: "2026-09-01", to: "2028-08-31" });
   });
 
   it("round-trips through the download link", () => {
-    for (const spec of [checkSpec({ kind: "student_brief", studentId: "101", from: "2026-11-01", to: "2026-11-30" }, TODAY), checkSpec({ kind: "weekly_attendance", week: "2026-11-02" }, TODAY)]) {
+    for (const spec of [checkSpec({ kind: "student_brief", studentId: "101", from: "2026-11-01", to: "2026-11-30" }, TODAY), checkSpec({ kind: "attendance", from: "2026-11-02", to: "2026-11-08" }, TODAY), checkSpec({ kind: "attendance", from: "2025-09-01", to: "2026-08-31" }, TODAY)]) {
       const href = reportHref(spec);
       expect(href.startsWith("/api/reports/pdf?")).toBe(true);
       expect(specFromQuery(new URL(href, "http://x").searchParams, TODAY)).toEqual(spec);
@@ -74,7 +100,8 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
   let db: Db;
   let tamar: ScopeInfo, david: ScopeInfo, slt: ScopeInfo;
   const user = (email: string) => ({ email, name: null, viewAs: null });
-  const ctx = { preparedBy: { name: "Test Leader", email: "leader@bga.ge" }, now: NOW, asOf: "attendance 2 Dec, 11:31" };
+  const ctx = { preparedBy: { name: "Test Leader", email: "leader@bga.ge" }, today: TODAY, now: NOW, asOf: "attendance 2 Dec, 11:31" };
+  const WEEK = { from: "2026-11-02", to: "2026-11-08" };
 
   beforeAll(async () => {
     db = await fixtureDb();
@@ -126,6 +153,16 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
       await expect(studentBriefData(db, david.scope, { studentId: "999999", range: NOV, today: TODAY })).rejects.toThrow(NoAccessError);
     });
 
+    it("leads with the AM/PM registration when the period has no lesson registers", async () => {
+      // Nino (101) on 8 Sep 2025: present at both registrations; no lesson marks that year.
+      const d = await studentBriefData(db, slt.scope, { studentId: "101", range: { from: "2025-09-01", to: "2026-08-31" }, today: TODAY });
+      expect(d.attendance).toBeNull();
+      expect(d.session).toMatchObject({ sessions: 2, present: 2, attendancePct: 100 });
+      const text = joined(studentBriefDocument(d, ctx).content);
+      for (const part of ["Registration attendance", "100.0%", "2 AM/PM sessions", "has no lesson registers for this period"]) expect(text).toContain(part);
+      expect(text).not.toContain("Lesson attendance");
+    });
+
     it("has a line for every empty section", async () => {
       const d = await studentBriefData(db, slt.scope, { studentId: "106", range: { from: "2026-12-01", to: TODAY }, today: TODAY });
       const text = joined(studentBriefDocument(d, ctx).content);
@@ -133,16 +170,16 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
     });
   });
 
-  describe("weekly attendance", () => {
+  describe("attendance report", () => {
     it("counts the week for the whole school, by day and by year group", async () => {
       // Week of 2 Nov: 13 lesson marks that count (6 present, 4 late, 3 absent) and one "X" that does not.
-      const d = await weeklyAttendanceData(db, slt.scope, { monday: "2026-11-02", today: TODAY });
-      expect(d.week).toEqual({ from: "2026-11-02", to: "2026-11-08" });
-      expect(d.whole).toBe(true);
-      expect(d.total).toMatchObject({ lessons: 13, present: 6, late: 4, absent: 3, attendancePct: 76.9 });
-      expect(d.byDay.map((r) => r.day)).toEqual(["2026-11-02", "2026-11-03", "2026-11-04"]);
+      const d = await attendanceReportData(db, slt.scope, { range: WEEK, today: TODAY });
+      expect(d).toMatchObject({ range: WEEK, week: true, level: "lesson", whole: true, minAbsent: 3, minLates: 2 });
+      expect(d.total).toMatchObject({ marks: 13, present: 6, late: 4, absent: 3, attendancePct: 76.9 });
+      expect(d.trend.by).toBe("day");
+      expect(d.trend.rows.map((r) => r.label)).toEqual(["2026-11-02", "2026-11-03", "2026-11-04"]);
       expect(d.groups.by).toBe("year group");
-      expect(d.groups.rows.reduce((n, r) => n + r.lessons, 0)).toBe(13);
+      expect(d.groups.rows.reduce((n, r) => n + r.marks, 0)).toBe(13);
       // Lowest attendance first.
       expect(d.groups.rows.map((r) => r.attendancePct)).toEqual([...d.groups.rows.map((r) => r.attendancePct)].sort((a, b) => (a ?? 0) - (b ?? 0)));
       // Giorgi was late three times; nobody missed three lessons (Ana missed two).
@@ -153,27 +190,67 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
       expect(d.missingByTeacher[0]).toMatchObject({ staffId: "501", lessons: 4, missing: 1 });
       expect(d.overLimit.some((r) => r.studentName === "Ana Lomidze" && r.className === "8 Blue Maths")).toBe(true);
 
-      const text = joined(weeklyAttendanceDocument(d, { ...ctx, covers: coversText(slt) }).content);
-      for (const part of ["Attendance, week of 2 Nov to 8 Nov 2026", "Whole school", "76.9%", "Attendance by year group", "Giorgi Kapanadze", "Nobody was marked absent from 3 or more lessons.", "Lessons without a register, by teacher", "Week of 26 Oct to 1 Nov 2026"]) expect(text).toContain(part);
+      const text = joined(attendanceReportDocument(d, { ...ctx, covers: coversText(slt) }).content);
+      for (const part of ["Attendance, week of 2 Nov to 8 Nov 2026", "Whole school", "76.9%", "Attendance by year group", "Giorgi Kapanadze", "Nobody was marked absent from 3 or more lessons.", "Lessons without a register, by teacher", "Week of 26 Oct to 1 Nov 2026", "Lesson registers"]) expect(text).toContain(part);
     });
 
     it("gives a teacher their own classes only", async () => {
-      const d = await weeklyAttendanceData(db, david.scope, { monday: "2026-11-02", today: TODAY });
+      const d = await attendanceReportData(db, david.scope, { range: WEEK, today: TODAY });
       expect(d.whole).toBe(false);
       expect(d.groups.by).toBe("class");
       expect(d.groups.rows.map((r) => r.label)).toEqual(["8 Blue English"]);
-      expect(d.total).toMatchObject({ lessons: 3, absent: 1 });
+      expect(d.total).toMatchObject({ marks: 3, absent: 1 });
       expect(d.late).toEqual([]);
       expect(d.missingByTeacher).toEqual([]);
-      const text = joined(weeklyAttendanceDocument(d, { ...ctx, covers: coversText(david) }).content);
+      const text = joined(attendanceReportDocument(d, { ...ctx, covers: coversText(david) }).content);
       expect(text).not.toMatch(/8 Blue Maths|9 Maths|Luka|Ana Lomidze/);
     });
 
     it("stops at today in a week that is still running, and has a line for every empty section", async () => {
-      const d = await weeklyAttendanceData(db, slt.scope, { monday: "2026-11-30", today: TODAY });
+      const d = await attendanceReportData(db, slt.scope, { range: { from: "2026-11-30", to: "2026-12-06" }, today: TODAY });
       expect(d.countedTo).toBe(TODAY);
-      const text = joined(weeklyAttendanceDocument(d, { ...ctx, covers: "Whole school" }).content);
+      const text = joined(attendanceReportDocument(d, { ...ctx, covers: "Whole school" }).content);
       for (const part of ["This week is still running", "No lesson marks in this week."]) expect(text).toContain(part);
+    });
+
+    it("covers a longer period by week, with the 30% rule over the period itself", async () => {
+      const range = { from: "2026-09-01", to: "2027-08-31" };
+      const d = await attendanceReportData(db, slt.scope, { range, today: TODAY });
+      expect(d).toMatchObject({ week: false, level: "lesson", countedTo: TODAY, minAbsent: 1, minLates: 3, previous: null, limitRange: { from: "2026-09-01", to: TODAY } });
+      // The week of 2 Nov and the Friday before it (one absence on 30 Oct).
+      expect(d.total).toMatchObject({ marks: 14, absent: 4 });
+      expect(d.trend).toEqual({ by: "week", rows: [{ label: "2026-10-26", attendancePct: 0 }, { label: "2026-11-02", attendancePct: 76.9 }] });
+      expect(d.mostAbsent[0]).toMatchObject({ name: "Ana Lomidze", absent: 3 });
+      expect(d.late).toEqual([{ studentId: "102", studentName: "Giorgi Kapanadze", lates: 3 }]);
+      const text = joined(attendanceReportDocument(d, { ...ctx, covers: "Whole school" }).content);
+      for (const part of ["Attendance, school year 2026/27", "Attendance by week", "Most lessons missed", "Late 3 or more times", "This period is still running", "Over the 30% absence limit"]) expect(text).toContain(part);
+      expect(text).not.toMatch(/Week before|Change/);
+    });
+
+    it("uses the AM/PM registration for a period with no lesson registers, and says so", async () => {
+      // 2025/26: only registration marks, on 8 Sep 2025.
+      const range = { from: "2025-09-01", to: "2026-08-31" };
+      const d = await attendanceReportData(db, slt.scope, { range, today: TODAY });
+      const direct = (await getSessionAttendance(db, slt.scope, { range, groupBy: "total" })).rows[0];
+      expect(d.level).toBe("session");
+      expect(d.total).toMatchObject({ marks: direct.sessions, present: direct.present, late: direct.late, absent: direct.absent, attendancePct: direct.attendancePct });
+      expect(d.total!.marks).toBeGreaterThan(0);
+      expect(d.groups.by).toBe("year group");
+      expect(d.overLimit).toEqual([]);
+      expect(d.missingByTeacher).toEqual([]);
+      const text = joined(attendanceReportDocument(d, { ...ctx, covers: "Whole school" }).content);
+      for (const part of ["Attendance, school year 2025/26", "Registration attendance", "AM/PM registration (no lesson registers in this period)", "has no lesson registers for this period", "Sessions"]) expect(text).toContain(part);
+      expect(text).not.toMatch(/30% absence limit|without a register/);
+    });
+
+    it("gives a subject teacher no registration marks: an empty report, not someone else's data", async () => {
+      const d = await attendanceReportData(db, david.scope, { range: { from: "2025-09-01", to: "2025-12-31" }, today: TODAY });
+      expect(d.level).toBe("lesson");
+      expect(d.total).toBeNull();
+      const text = joined(attendanceReportDocument(d, { ...ctx, covers: coversText(david) }).content);
+      expect(text).toContain("Attendance, semester 1 2025/26");
+      expect(text).toContain("No lesson marks in this period.");
+      expect(text).not.toMatch(/Nino|Giorgi|Ana Lomidze/);
     });
   });
 
@@ -185,16 +262,20 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
       expect(brief.filename).toBe("bga-student-brief-nino-beridze-2026-11-30.pdf");
       expect(brief.pdf.subarray(0, 5).toString()).toBe("%PDF-");
 
-      const weekly = await exportReport(db, user("leader@bga.ge"), slt, checkSpec({ kind: "weekly_attendance", week: "2026-11-04" }, TODAY), TODAY, NOW);
+      const weekly = await exportReport(db, user("leader@bga.ge"), slt, checkSpec({ kind: "attendance", from: "2026-11-04" }, TODAY), TODAY, NOW);
       expect(weekly.ok).toBe(true);
       if (!weekly.ok) return;
       expect(weekly.filename).toBe("bga-weekly-attendance-2026-11-02.pdf");
       expect(weekly.pdf.subarray(0, 5).toString()).toBe("%PDF-");
 
-      const rows = await db.select().from(auditLog).where(eq(auditLog.userEmail, "leader@bga.ge"));
-      expect(rows.map((r) => r.outcome)).toEqual(["exported", "exported"]);
+      const year = await exportReport(db, user("leader@bga.ge"), slt, checkSpec({ kind: "attendance", from: "2025-09-01", to: "2026-08-31" }, TODAY), TODAY, NOW);
+      expect(year).toMatchObject({ ok: true, filename: "bga-attendance-2025-09-01-to-2026-08-31.pdf" });
+
+      const rows = await db.select().from(auditLog).where(eq(auditLog.userEmail, "leader@bga.ge")).orderBy(auditLog.id);
+      expect(rows.map((r) => r.outcome)).toEqual(["exported", "exported", "exported"]);
+      expect(rows[2].question).toContain("School year 2025/26 (1 Sept 2025 to 31 Aug 2026) (Whole school; AM/PM registration)");
       expect(rows[0].question).toContain("Student brief: Nino Beridze");
-      expect(rows[1].question).toContain("Weekly attendance report: week of 2 Nov to 8 Nov 2026 (Whole school)");
+      expect(rows[1].question).toContain("Attendance report: Week of 2 Nov to 8 Nov 2026 (Whole school; lesson registers)");
       expect(rows.every((r) => r.costUsd === 0)).toBe(true);
     }, 30_000);
 
@@ -210,11 +291,11 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
       process.env.RATE_LIMIT_PER_HOUR = "1";
       expect(await checkLimits(db, "leader@bga.ge")).toBeNull();
       await db.insert(auditLog).values(Array.from({ length: EXPORTS_PER_HOUR }, () => ({ userEmail: "busy@bga.ge", question: "Downloaded", outcome: "exported" })));
-      expect(await exportReport(db, user("busy@bga.ge"), slt, checkSpec({ kind: "weekly_attendance" }, TODAY), TODAY)).toMatchObject({ ok: false, status: 429 });
+      expect(await exportReport(db, user("busy@bga.ge"), slt, checkSpec({ kind: "attendance" }, TODAY), TODAY)).toMatchObject({ ok: false, status: 429 });
     });
 
     it("names the reader, not the account, when an admin views as a teacher", async () => {
-      const built = await buildReport(db, { email: "admin@bga.ge", name: "Admin" }, tamar, checkSpec({ kind: "weekly_attendance", week: "2026-11-02" }, TODAY), TODAY, NOW);
+      const built = await buildReport(db, { email: "admin@bga.ge", name: "Admin" }, tamar, checkSpec({ kind: "attendance", from: "2026-11-02", to: "2026-11-08" }, TODAY), TODAY, NOW);
       expect(built.title).toContain(tamar.staffName ?? "");
       expect(built.title).not.toContain("Whole school");
     }, 30_000);
@@ -234,8 +315,10 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
       await executeTool(c, "create_report", { kind: "student_brief", student_id: "101", from: "2026-11-01", to: "2026-11-30" });
       expect(c.display).toHaveLength(1);
 
-      await executeTool(c, "create_report", { kind: "weekly_attendance", week: "2026-11-05" });
-      expect(c.display[1]).toMatchObject({ type: "report", kind: "weekly_attendance", description: "Week of 2 Nov to 8 Nov 2026 · Whole school", href: "/api/reports/pdf?kind=weekly_attendance&week=2026-11-02" });
+      await executeTool(c, "create_report", { kind: "attendance", from: "2026-11-02", to: "2026-11-08" });
+      expect(c.display[1]).toMatchObject({ type: "report", kind: "attendance", title: "Weekly attendance report", description: "Week of 2 Nov to 8 Nov 2026 · Whole school", href: "/api/reports/pdf?kind=attendance&from=2026-11-02&to=2026-11-08" });
+      await executeTool(c, "create_report", { kind: "attendance", from: "2025-09-01", to: "2025-12-31" });
+      expect(c.display[2]).toMatchObject({ title: "Attendance report", description: "Semester 1 2025/26 (1 Sept to 31 Dec 2025) · Whole school", href: "/api/reports/pdf?kind=attendance&from=2025-09-01&to=2025-12-31" });
     });
 
     it("says no access for a student the user may not see, and shows nothing", async () => {
@@ -249,7 +332,7 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
     it("explains a request it cannot make", async () => {
       const c = tool(slt);
       expect(await executeTool(c, "create_report", { kind: "student_brief" })).toMatchObject({ isError: true, error: "bad_input" });
-      expect(await executeTool(c, "create_report", { kind: "weekly_attendance", week: "2027-01-04" })).toMatchObject({ isError: true, error: "bad_input" });
+      expect(await executeTool(c, "create_report", { kind: "attendance", from: "2027-01-04", to: "2027-01-10" })).toMatchObject({ isError: true, error: "bad_input" });
       expect(c.display).toEqual([]);
     });
   });

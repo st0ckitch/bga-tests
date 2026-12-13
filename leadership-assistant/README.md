@@ -19,13 +19,14 @@ Claude API (phase 3), hosted on Railway (app + Postgres). Assumptions are listed
 ## Layout
 
 ```
-app/            pages and API routes (login, home, overview, admin/sync, admin/users, api/auth, api/cron/sync)
+app/            pages and API routes (login, home, overview, reports, admin/sync, admin/users, api/auth, api/cron/sync)
 lib/bromcom/    API client (GET only), entity registry (one file per group), privacy filter, sync
                 runner, scheduler, column mapping and transform into the data model
 lib/auth/       Google sign-in, @bga.ge rule, user matching, roles and scope, the Users page (admin.ts)
 lib/data/       data access layer: the only code that reads school data; applies the user's scope
 lib/ai/         system prompt, tools, chat loop, SQL guard, suggestions, cost
 lib/pdf/        a chat as a PDF to share: fonts, markdown, tables, charts, the document, the download
+lib/reports/    fixed-layout PDF reports: student brief, weekly attendance, the spec in the download link
 assets/fonts/   fonts for PDFs (Noto Sans, Noto Sans Georgian, DejaVu Sans) with their licences
 db/             Drizzle schema (raw Bromcom tables, app tables; data model in schema "school") and migrations
 docs/           Bromcom v2 columns from Bromcom's published API description
@@ -101,6 +102,9 @@ What the tests cover (phase 2 adds the last five):
   and per scope, the warning line for the model, and Bromcom's own session totals.
 - Users page (`tests/admin-users.test.ts`, D61): adding people before sign-in, leadership roles and
   the scope they give, manual staff links, turning access off and on, and the change log.
+- Reports (`tests/reports.test.ts`, D64): the spec in the download link, both reports on the fixture
+  school with hand-counted numbers, what a teacher sees against leadership, the 403 for a student
+  outside the reader's access, the audit log and the hourly limit, and the `create_report` tool.
 - SEN, addresses and student details (`tests/privacy.test.ts`, `tests/data.test.ts`,
   `tests/query.test.ts`, D62): street names from real-looking address lines, nothing with a number
   stored, the SEN register following the student's scope, and addresses only with whole-school access.
@@ -150,6 +154,16 @@ What the tests cover (phase 2 adds the last five):
   in the audit log (outcome `exported`), does not count as a question, and is limited to 30 an hour.
   To check the layout without the app, render a chat with `renderChatPdf` from `lib/pdf/chatPdf.ts`
   and look at the pages (`pdftoppm -png`).
+- **Reports** (D64, `/reports` and in the chat): two PDF reports with a fixed layout. A **student
+  brief** (one student on about one page for a period: attendance by class, marks, behaviour and the
+  school's rules that fired) and a **weekly attendance report** (one week against the week before:
+  by day, by year group or class, the most absent and late students, the 30% limit, registers). On
+  the Reports page a user picks the student or the week; in the chat, asking for "a PDF brief for
+  Nino" or "last week's attendance report as a PDF" makes the assistant call `create_report`, which
+  puts a download card under the answer. The file is made when the button is pressed
+  (`GET /api/reports/pdf?kind=student_brief&student=<id>&from=&to=` or
+  `?kind=weekly_attendance&week=<any day of the week>`), with the scope of the person downloading,
+  and each download is in the audit log (outcome `exported`, same hourly limit as chat PDFs).
 - **Overview** (`/overview`): headline tiles (attendance this week against last week, students late
   3 or more times, lessons without a register, negative behaviour events, students over the 30%
   absence limit, cover today), attendance by week this school year, attendance by year group (whole

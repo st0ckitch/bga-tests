@@ -664,3 +664,40 @@ in the app (not now: it only works for signed-in staff and needs its own design 
 which chat; a PDF can go to anyone the user chooses, which is why every page says it is
 confidential).
 
+
+**D64. Reports with a fixed layout, from a page and from the chat (13 Dec 2026).** The user asked
+for PDF reports that are not a chat, and for the assistant to hand over a PDF when asked. Two reports
+to start with, both A4 in the same fonts, colours and tables as the chat export (`lib/reports/`):
+- **Student brief**: one student on about one page for a parent meeting or a pastoral review, for a
+  period (this school year so far by default). Headline tiles (lesson attendance, lessons missed,
+  lates, behaviour events), "Points to note" (the school's rules that fired: a class at or near the
+  30% absence limit, 3 or more lates, 3 or more negative events, a U grade), attendance by class
+  with the lowest first, the AM/PM registration figure for readers who see the student's daily
+  record, attendance by week as a line when there are 3 or more weeks, marks by subject (up to 16)
+  and the latest 5 behaviour events. The SEN register is left out on purpose: a brief is printed and
+  handed round, and SEN stays in the app (D62).
+- **Weekly attendance report**: one week, Monday to Sunday, against the week before, for everything
+  the reader may see: by year group for whole-school access, by class for everyone else. Tiles,
+  attendance by day, the group table with the change in percentage points, students absent from 3 or
+  more lessons, students late 2 or more times, students over the 30% limit since 1 September, and
+  lessons without a register by teacher. Lesson marks only. A week that is still running stops at
+  today and says so.
+- Both say when registers are thin (D60) in a boxed note, name who prepared the file and when, give
+  the "Data as of" times, and carry the confidentiality line and page numbers on every page.
+- **Where**: a **Reports** page in the sidebar for everyone (search a student by name, choose the
+  period or the week, download), and the assistant's new `create_report` tool. Asked for "a PDF
+  brief for Nino" or "last week's attendance report as a PDF", the assistant puts a card with a
+  **Download PDF** button under its answer. For any other PDF it points to **Download PDF** in the
+  top bar, which saves the chat (D63).
+- **The file is made when the button is pressed**, not when the assistant answers: a report is
+  described by a small spec in the link (`/api/reports/pdf?kind=...`), checked again on the server,
+  and built with the scope of the person downloading. So a card in an old chat gives today's data, a
+  link passed to a colleague gives only what that colleague may see, and the model never handles the
+  file. A student outside the reader's access is refused with 403 and the attempt is logged.
+- Every number goes through `lib/data` with the reader's scope, so a report and the assistant always
+  agree. Downloads are written to `audit_log` (outcome `exported`, with the report's title) and share
+  the limit of 30 PDFs an hour with chat exports; they are not questions and cost no tokens.
+- No new library and no migration.
+
+Not built yet, and asked for next: saved and scheduled reports sent by email (needs a mail service
+and a decision on who may receive school data by email), and Excel download of tables.

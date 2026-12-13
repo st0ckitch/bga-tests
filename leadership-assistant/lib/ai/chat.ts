@@ -88,6 +88,7 @@ const STATUS: Record<string, string> = {
   refresh_data: "Fetching the latest data from Bromcom",
   show_table: "Preparing a table",
   create_chart: "Preparing a chart",
+  create_report: "Preparing a PDF report",
 };
 
 /** Per-user hourly question limit and a daily cost cap for the whole app (spec section 8). */

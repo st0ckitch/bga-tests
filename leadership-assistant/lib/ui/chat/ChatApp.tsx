@@ -12,11 +12,13 @@ import { EmptyState } from "./EmptyState";
 import { HowFooter } from "./HowFooter";
 import { Markdown } from "./Markdown";
 import { PeriodPicker } from "./PeriodPicker";
+import { ReportCard } from "./ReportCard";
 import { Steps } from "./Steps";
 
 type Display =
   | { type: "table"; title: string; columns: string[]; rows: Record<string, unknown>[] }
   | { type: "chart"; title: string; chart: "line" | "bar"; x: string; y: string[]; rows: Record<string, unknown>[] }
+  | { type: "report"; title: string; description: string; href: string }
   | { type: "how"; lines: string[] };
 
 interface Turn {
@@ -257,6 +259,8 @@ function TurnView({ turn: t, periodChange }: { turn: Turn; periodChange: string 
                   <DataTable key={k} title={d.title} columns={d.columns} rows={d.rows} />
                 ) : d.type === "chart" ? (
                   <DataChart key={k} title={d.title} chart={d.chart} x={d.x} y={d.y} rows={d.rows} />
+                ) : d.type === "report" ? (
+                  <ReportCard key={k} title={d.title} description={d.description} href={d.href} />
                 ) : null,
               )}
               {t.stopped && <p className="mt-2 text-sm text-muted">Stopped. If the assistant finished in the background, the full answer is in this chat when you open it again.</p>}

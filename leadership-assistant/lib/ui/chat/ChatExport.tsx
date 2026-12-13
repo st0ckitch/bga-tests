@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { downloadFile } from "../download";
 import { IconAlert, IconDownload, Spinner } from "../icons";
 
 /**
@@ -25,20 +26,6 @@ export function useExportableChat(chatId: string | null, busy: boolean) {
   useEffect(() => () => setChat?.(null), [setChat]);
 }
 
-/** The file name the server chose (Content-Disposition), Georgian letters included. */
-function filenameOf(res: Response): string {
-  const header = res.headers.get("Content-Disposition") ?? "";
-  const full = /filename\*=UTF-8''([^;]+)/i.exec(header);
-  if (full) {
-    try {
-      return decodeURIComponent(full[1]);
-    } catch {
-      /* fall back to the plain name */
-    }
-  }
-  return /filename="([^"]+)"/i.exec(header)?.[1] ?? "bga-chat.pdf";
-}
-
 export function ChatPdfButton() {
   const chat = useContext(ExportContext)?.chat ?? null;
   const [working, setWorking] = useState(false);
@@ -56,21 +43,9 @@ export function ChatPdfButton() {
     setError(null);
     clearTimeout(timer.current);
     try {
-      const res = await fetch(`/api/chats/${chat.chatId}/pdf`, { cache: "no-store" });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(res.status === 401 ? "Please sign in again, then try once more." : (body?.error ?? "The PDF could not be made. Please try again."));
-      }
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filenameOf(res);
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      await downloadFile(`/api/chats/${chat.chatId}/pdf`, "bga-chat.pdf");
     } catch (e) {
-      setError(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "The connection was interrupted. Please try again.");
+      setError(e instanceof Error ? e.message : "The PDF could not be made. Please try again.");
       timer.current = setTimeout(() => setError(null), 8000);
     } finally {
       setWorking(false);

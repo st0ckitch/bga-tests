@@ -11,7 +11,9 @@ import * as data from "@/lib/data";
 import { BadInputError, NoAccessError, type DataMeta, type DataResult } from "@/lib/data";
 import { QUERY_VIEWS, runQuery } from "@/lib/data/query";
 import { AUTO_MAX_AGE_MS, FORCED_MIN_AGE_MS, REFRESH_AREAS, type RefreshArea } from "@/lib/bromcom/refresh";
+import { checkSpec, coversText, REPORT_KINDS, REPORT_NAMES, reportHref, type ReportSpec } from "@/lib/reports/spec";
 import { AREA_LABELS, describeFreshness, type TurnFreshness } from "./freshness";
+import { describeDays } from "./period";
 
 export interface StoredResult {
   id: string;
@@ -22,7 +24,9 @@ export interface StoredResult {
 
 export type DisplayItem =
   | { type: "table"; resultId: string; title: string; columns: string[]; rows: Record<string, unknown>[] }
-  | { type: "chart"; resultId: string; title: string; chart: "line" | "bar"; x: string; y: string[]; rows: Record<string, unknown>[] };
+  | { type: "chart"; resultId: string; title: string; chart: "line" | "bar"; x: string; y: string[]; rows: Record<string, unknown>[] }
+  /** A fixed-layout PDF report to download (lib/reports, D64): a card with a button; the file is made when it is pressed. */
+  | { type: "report"; kind: ReportSpec["kind"]; title: string; description: string; href: string };
 
 export interface ToolContext {
   db: Db;
@@ -324,6 +328,41 @@ export const TOOLS = [
       if (missing.length) throw new BadInputError(`Unknown column(s) ${missing.join(", ")}. Columns: ${cols.join(", ")}`);
       ctx.display.push({ type: "chart", resultId: r.id, title: i.title, chart: i.chart, x: i.x, y: i.y, rows: r.rows });
       return { shown: true };
+    },
+  }),
+  tool({
+    name: "create_report",
+    description:
+      "Give the user a PDF file to download, print or share: a fixed-layout report made by the app. kind=student_brief: one student on one page (attendance, marks, behaviour and the school's rules that fired) for a period; needs student_id, and from/to default to this school year so far. kind=weekly_attendance: one school week (Monday to Sunday) for everything the user may see: attendance against the week before, by day and by year group or class, the most absent and late students, the 30% absence limit and registers; week is any date in that week and defaults to this week. Call it when the user asks for a PDF, a report, a file, a brief or something to print or share about a student or about attendance in a week. A download card appears under your answer; the file is made when the user presses it.",
+    schema: z.object({
+      kind: z.enum(REPORT_KINDS),
+      student_id: id.optional().describe("student_brief only: from find_student"),
+      from: date.optional().describe("student_brief only: first day"),
+      to: date.optional().describe("student_brief only: last day (inclusive)"),
+      week: date.optional().describe("weekly_attendance only: any date in the week"),
+    }),
+    run: async (ctx, i) => {
+      const spec = checkSpec({ kind: i.kind, studentId: i.student_id, from: i.from, to: i.to, week: i.week }, ctx.today);
+      let title = REPORT_NAMES[spec.kind];
+      let description: string;
+      if (spec.kind === "student_brief") {
+        const student = await data.getStudentHeader(ctx.db, ctx.info.scope, spec.studentId);
+        title = `Student brief: ${student.name}`;
+        description = [[student.yearGroup, student.tutorGroup].filter(Boolean).join(" / "), describeDays(spec.from, spec.to)].filter(Boolean).join(" · ");
+      } else {
+        const sunday = new Date(`${spec.week}T12:00:00Z`);
+        sunday.setUTCDate(sunday.getUTCDate() + 6);
+        description = `Week of ${describeDays(spec.week, sunday.toISOString().slice(0, 10))} · ${coversText(ctx.info)}`;
+      }
+      // One card per report: asking twice in one answer does not show it twice.
+      const href = reportHref(spec);
+      if (!ctx.display.some((d) => d.type === "report" && d.href === href)) ctx.display.push({ type: "report", kind: spec.kind, title, description, href });
+      return {
+        shown: true,
+        report: title,
+        covers: description,
+        note: "A card with a Download PDF button is now under your answer. Say in one or two sentences what the report holds and that the button downloads it. Do not write a link, and do not repeat the report's contents unless asked. The file is made from the data at the moment of the download.",
+      };
     },
   }),
 ];

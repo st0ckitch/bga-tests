@@ -17,6 +17,19 @@ export interface StudentProfile {
   comments: { subject: string | null; comment: string; date: string | null }[];
 }
 
+/** Name, year group and tutor group of one student the user may see. NoAccessError otherwise, also when the id is unknown. */
+export async function getStudentHeader(db: Db, scope: Scope, studentId: string): Promise<StudentProfile["student"]> {
+  await assertStudentVisible(db, scope, studentId);
+  const [student] = await query<StudentProfile["student"]>(
+    db,
+    sql`select s.id, s.full_name as name, yg.name as "yearGroup", tg.name as "tutorGroup"
+        from school.students s left join school.year_groups yg on yg.id = s.year_group_id left join school.tutor_groups tg on tg.id = s.tutor_group_id
+        where s.id = ${studentId}`,
+  );
+  if (!student) throw new NoAccessError("this student");
+  return student;
+}
+
 export async function getStudentProfile(
   db: Db,
   scope: Scope,

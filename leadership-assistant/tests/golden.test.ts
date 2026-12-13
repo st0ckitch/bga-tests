@@ -82,7 +82,7 @@ describe.skipIf(!enabled)("golden questions (live model)", () => {
       },
       inspect: (c) => (ctx = c),
     });
-    const tables = (ctx?.display ?? []).map((d) => JSON.stringify(d.rows)).join(" ");
+    const tables = (ctx?.display ?? []).map((d) => JSON.stringify("rows" in d ? d.rows : d)).join(" ");
     const tools = (ctx?.results ?? []).map((r) => r.tool);
     const haystack = `${answer} ${tables}`.toLowerCase();
     const failures: string[] = [];

@@ -305,14 +305,19 @@ export function chatDocument(input: ChatPdfInput): TDocumentDefinitions {
 let ready = false;
 function setUp() {
   if (ready) return;
-  // Everything a chat PDF needs is in memory: no URL or file is ever read while rendering.
+  // Everything a PDF needs is in memory: no URL or file is ever read while rendering.
   pdfmake.setUrlAccessPolicy(() => false);
   pdfmake.setLocalAccessPolicy(() => false);
   pdfmake.setFonts(pdfFonts());
   ready = true;
 }
 
-export async function renderChatPdf(input: ChatPdfInput): Promise<Buffer> {
+/** Any document of the app as a PDF file (chat exports here, fixed-layout reports in lib/reports). */
+export async function renderPdf(doc: TDocumentDefinitions): Promise<Buffer> {
   setUp();
-  return pdfmake.createPdf(chatDocument(input)).getBuffer();
+  return pdfmake.createPdf(doc).getBuffer();
+}
+
+export function renderChatPdf(input: ChatPdfInput): Promise<Buffer> {
+  return renderPdf(chatDocument(input));
 }

@@ -64,3 +64,21 @@ export function coverageLine(c: Coverage): string {
 export function covers(span: Span | null, from: string, to: string): boolean {
   return !!span && span.from <= to && span.to >= from;
 }
+
+/** Which dates the copy has attendance marks for, lesson registers and AM/PM registration together. */
+export interface AttendanceCopy {
+  /** The copy holds attendance marks of either kind somewhere in the period. */
+  has: boolean;
+  /** First and last day the copy holds any; null when it holds none at all. */
+  from: string | null;
+  to: string | null;
+}
+
+export function attendanceCopy(c: Pick<Coverage, "lesson" | "session">, from: string, to: string): AttendanceCopy {
+  const spans = [c.lesson, c.session].filter((s): s is Span => !!s);
+  return {
+    has: spans.some((s) => covers(s, from, to)),
+    from: spans.map((s) => s.from).sort()[0] ?? null,
+    to: spans.map((s) => s.to).sort().at(-1) ?? null,
+  };
+}

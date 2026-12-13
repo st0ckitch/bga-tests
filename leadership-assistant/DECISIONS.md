@@ -731,3 +731,24 @@ pick a previous year or a semester.
   live app. The route was never in git because `.gitignore` had `coverage`, which also matched
   `app/api/coverage`. The rule is now `/coverage` and the route is committed.
 - No migration.
+
+**D66. The Reports page offers the same school years as the chat (13 Dec 2026).** After D65 the
+pickers listed years only from the first one with attendance data in the copy, so 2025/26 was the
+oldest. The user pointed out that the chat's period picker goes back to 2022/23 and asked for the
+same on the Reports page.
+
+- The year, semester and week lists and the custom dates now start at 2022/23, the same first year
+  as the chat (`FIRST_SCHOOL_YEAR`), built by `reportPeriods` in `lib/reports/periods.ts`. Weeks are
+  listed one school year at a time, as in the chat. The server already accepted these dates.
+- A period the copy has no attendance marks for is still offered, marked "(no data in the copy)",
+  with a line under the picker giving the dates the copy does have. This is the choice D58 made for
+  the chat: the user asked for 2022 onwards, and the years may fill if BGA's history reaches Bromcom.
+- A report for such a period is made, and says in a boxed note that the copy has no attendance marks
+  for it and which dates it has, so an empty page is not read as "nobody was absent" or "I may not
+  see this". The same note appears for a period after the copy's last mark (a sync that fell behind).
+- Why those years are empty at BGA: the past-year loads of 6 Dec 2026 got 0 attendance rows from
+  Bromcom for 2022/23, 2023/24 and 2024/25, and 173,187 for 2025/26. Not checked: whether older
+  years sit in another Bromcom feed (`RegistrationArchiveDataReport`, `AttendancesRaw`), which the
+  app does not read.
+- No migration.
+

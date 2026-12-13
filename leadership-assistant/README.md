@@ -102,7 +102,7 @@ What the tests cover (phase 2 adds the last five):
   and per scope, the warning line for the model, and Bromcom's own session totals.
 - Users page (`tests/admin-users.test.ts`, D61): adding people before sign-in, leadership roles and
   the scope they give, manual staff links, turning access off and on, and the change log.
-- Reports (`tests/reports.test.ts`, D64, D65): the spec in the download link, both reports on the fixture
+- Reports (`tests/reports.test.ts`, D64 to D66): the spec in the download link, both reports on the fixture
   school with hand-counted numbers, what a teacher sees against leadership, the 403 for a student
   outside the reader's access, the audit log and the hourly limit, and the `create_report` tool.
 - SEN, addresses and student details (`tests/privacy.test.ts`, `tests/data.test.ts`,
@@ -154,15 +154,16 @@ What the tests cover (phase 2 adds the last five):
   in the audit log (outcome `exported`), does not count as a question, and is limited to 30 an hour.
   To check the layout without the app, render a chat with `renderChatPdf` from `lib/pdf/chatPdf.ts`
   and look at the pages (`pdftoppm -png`).
-- **Reports** (D64, D65, `/reports` and in the chat): two PDF reports with a fixed layout. A
+- **Reports** (D64 to D66, `/reports` and in the chat): two PDF reports with a fixed layout. A
   **student brief** (one student on about one page for a period: attendance by class, marks,
   behaviour and the school's rules that fired) and an **attendance report** for a week, a semester,
   a school year or any dates up to a year (the total, the trend by day or by week, year groups or
   classes, the most absent and late students, the 30% limit, registers; a week is also compared with
   the week before). A period with no lesson registers in the copy (at BGA, everything before autumn
   2026) is reported from the AM/PM registration instead, and the file says so. On the Reports page a
-  user picks the student and the period, with past school years and semesters as far back as the
-  copy has attendance data; in the chat, asking for "a PDF brief for Nino" or "attendance report for
+  user picks the student and the period: school years from 2022/23 as in the chat, their semesters
+  and weeks, or any dates. A period the copy has no attendance marks for is marked in the list, and
+  its report says so (D66); in the chat, asking for "a PDF brief for Nino" or "attendance report for
   semester 1 as a PDF" makes the assistant call `create_report`, which puts a download card under
   the answer. The file is made when the button is pressed
   (`GET /api/reports/pdf?kind=student_brief&student=<id>&from=&to=` or

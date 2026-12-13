@@ -7,10 +7,12 @@ import { checkLimits } from "@/lib/ai/chat";
 import { executeTool, type ToolContext } from "@/lib/ai/tools";
 import { buildScope, type ScopeInfo } from "@/lib/auth/scope";
 import { BadInputError, getSessionAttendance, NoAccessError } from "@/lib/data";
+import { attendanceCopy, dataCoverage } from "@/lib/data/coverage";
 import { EXPORTS_PER_HOUR } from "@/lib/pdf/export";
 import { buildReport, checkSpec, coversText, exportReport, reportHref, specFromQuery } from "@/lib/reports";
 import { briefFlags, studentBriefData, studentBriefDocument } from "@/lib/reports/studentBrief";
 import { attendanceReportData, attendanceReportDocument, attendanceTitle, change } from "@/lib/reports/attendanceReport";
+import { reportPeriods } from "@/lib/reports/periods";
 import { describeAttendancePeriod, isWeek, periodName, semesters } from "@/lib/reports/spec";
 import { hasTestDb } from "./helpers/db";
 import { fixtureDb } from "./helpers/fixtureDb";
@@ -77,6 +79,40 @@ describe("report specs", () => {
     bad({ kind: "attendance", from: "2019-09-01", to: "2019-12-31" });
     bad({ kind: "attendance", from: "2025-01-01", to: "2026-08-31" });
     bad({ kind: "attendance", from: "2026-09-01", to: "2028-08-31" });
+  });
+
+  it("offers the school years of the chat's period picker, and marks the ones the copy has no attendance for", () => {
+    // BGA's copy: AM/PM registration from September 2025, lesson registers from October 2026.
+    const copy = { lesson: { from: "2026-10-01", to: "2026-12-01" }, session: { from: "2025-09-08", to: "2026-12-01" } };
+    const p = reportPeriods(TODAY, copy);
+    expect(p.earliest).toBe("2022-09-01");
+    expect(p.years.map((y) => [y.label, y.empty])).toEqual([
+      ["This school year (2026/27)", false],
+      ["School year 2025/26", false],
+      ["School year 2024/25", true],
+      ["School year 2023/24", true],
+      ["School year 2022/23", true],
+    ]);
+    expect(p.years[4]).toMatchObject({ from: "2022-09-01", to: "2023-08-31", year: 2022 });
+    // Semester 2 of this year has not started; every earlier one is there, newest first.
+    expect(p.semesters).toHaveLength(9);
+    expect(p.semesters[0]).toMatchObject({ label: "Semester 1 2026/27 (1 Sept to 31 Dec 2026)", empty: false });
+    expect(p.semesters[2]).toMatchObject({ label: "Semester 1 2025/26 (1 Sept to 31 Dec 2025)", year: 2025, empty: false });
+    expect(p.semesters[3]).toMatchObject({ label: "Semester 2 2024/25 (1 Jan to 30 Jun 2025)", year: 2024, empty: true });
+    expect(p.semesters[8]).toMatchObject({ from: "2022-09-01", to: "2022-12-31", empty: true });
+    // Weeks, one school year at a time in the picker: this year's up to the current week, a whole past year.
+    const weeks = (y: number) => p.weeks.filter((w) => w.year === y);
+    expect(weeks(2026).slice(0, 3).map((w) => w.label)).toEqual(["This week (30 Nov to 6 Dec 2026)", "Last week (23 Nov to 29 Nov 2026)", "16 Nov to 22 Nov 2026"]);
+    expect(weeks(2026).at(-1)).toMatchObject({ from: "2026-08-31", to: "2026-09-06", empty: false });
+    expect(weeks(2022)).toHaveLength(53);
+    expect(weeks(2022).at(-1)).toMatchObject({ from: "2022-08-29", to: "2022-09-04", empty: true });
+    expect(weeks(2025).find((w) => w.from === "2025-09-01")).toMatchObject({ empty: true }); // the week before registration started
+    expect(weeks(2025).find((w) => w.from === "2025-09-08")).toMatchObject({ empty: false });
+    // Nothing in the copy at all: every period is marked.
+    expect(reportPeriods(TODAY, { lesson: null, session: null }).years.every((y) => y.empty)).toBe(true);
+    // The server takes every period the page offers.
+    for (const c of [...p.years, ...p.semesters, ...p.weeks]) expect(checkSpec({ kind: "attendance", from: c.from, to: c.to }, TODAY)).toMatchObject({ kind: "attendance", from: c.from, to: c.to });
+    for (const c of [...p.years, ...p.semesters]) expect(checkSpec({ kind: "student_brief", studentId: "101", from: c.from, to: c.to < TODAY ? c.to : TODAY }, TODAY)).toMatchObject({ from: c.from });
   });
 
   it("round-trips through the download link", () => {
@@ -163,6 +199,19 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
       expect(text).not.toContain("Lesson attendance");
     });
 
+    it("says so when the copy has no attendance marks for the period", async () => {
+      // 2023/24: the fixture school, like BGA, has nothing that far back.
+      const d = await studentBriefData(db, slt.scope, { studentId: "101", range: { from: "2023-09-01", to: "2024-08-31" }, today: TODAY });
+      expect(d.attendance?.lessons ?? 0).toBe(0);
+      expect(d.copy).toEqual({ has: false, from: "2025-09-08", to: "2026-11-04" });
+      const text = joined(studentBriefDocument(d, ctx).content);
+      expect(text).toContain("The app's copy of Bromcom has no attendance marks for this period: it has them from 8 Sept 2025 to 4 Nov 2026.");
+      // A period with marks has no such note.
+      const nov = await studentBriefData(db, slt.scope, { studentId: "101", range: NOV, today: TODAY });
+      expect(nov.copy.has).toBe(true);
+      expect(joined(studentBriefDocument(nov, ctx).content)).not.toContain("has no attendance marks");
+    });
+
     it("has a line for every empty section", async () => {
       const d = await studentBriefData(db, slt.scope, { studentId: "106", range: { from: "2026-12-01", to: TODAY }, today: TODAY });
       const text = joined(studentBriefDocument(d, ctx).content);
@@ -241,6 +290,27 @@ describe.skipIf(!hasTestDb)("reports on the fixture school", () => {
       const text = joined(attendanceReportDocument(d, { ...ctx, covers: "Whole school" }).content);
       for (const part of ["Attendance, school year 2025/26", "Registration attendance", "AM/PM registration (no lesson registers in this period)", "has no lesson registers for this period", "Sessions"]) expect(text).toContain(part);
       expect(text).not.toMatch(/30% absence limit|without a register/);
+    });
+
+    it("makes a report for a year the copy has nothing for, and says why it is empty", async () => {
+      expect(attendanceCopy(await dataCoverage(db), "2022-09-01", "2023-08-31")).toEqual({ has: false, from: "2025-09-08", to: "2026-11-04" });
+      const d = await attendanceReportData(db, slt.scope, { range: { from: "2022-09-01", to: "2023-08-31" }, today: TODAY });
+      expect(d).toMatchObject({ level: "lesson", total: null, mostAbsent: [], late: [], copy: { has: false } });
+      const text = joined(attendanceReportDocument(d, { ...ctx, covers: "Whole school" }).content);
+      for (const part of [
+        "Attendance, school year 2022/23",
+        "The app's copy of Bromcom has no attendance marks for this period: it has them from 8 Sept 2025 to 4 Nov 2026.",
+        "None: the copy has no attendance marks for this period",
+        "No lesson marks in this period.",
+      ])
+        expect(text).toContain(part);
+      // A week inside the copy's dates with no marks is just an empty week.
+      const quiet = await attendanceReportData(db, slt.scope, { range: { from: "2026-10-12", to: "2026-10-18" }, today: TODAY });
+      expect(quiet).toMatchObject({ total: null, copy: { has: true } });
+      expect(joined(attendanceReportDocument(quiet, { ...ctx, covers: "Whole school" }).content)).not.toContain("has no attendance marks");
+      // A week after the copy's last mark (a sync that has fallen behind) gets the note too.
+      const after = await attendanceReportData(db, slt.scope, { range: { from: "2026-11-30", to: "2026-12-06" }, today: TODAY });
+      expect(joined(attendanceReportDocument(after, { ...ctx, covers: "Whole school" }).content)).toContain("has no attendance marks for this week");
     });
 
     it("gives a subject teacher no registration marks: an empty report, not someone else's data", async () => {

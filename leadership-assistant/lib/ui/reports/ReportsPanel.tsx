@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { schoolYearLabel, schoolYearOf } from "@/lib/ai/period";
+import { attendanceCopy, covers, type Span } from "@/lib/data/coverage";
+import type { Choice, ReportPeriods } from "@/lib/reports/periods";
 import { Card } from "../Card";
 import { ReportCard } from "../chat/ReportCard";
 import { IconSearch, IconX, Spinner } from "../icons";
@@ -9,13 +12,6 @@ interface Student {
   id: string;
   name: string;
   detail: string | null;
-}
-
-/** A period offered in a list: a school year, a semester or a week. */
-export interface Choice {
-  label: string;
-  from: string;
-  to: string;
 }
 
 type Kind = "week" | "semester" | "year" | "custom";
@@ -28,16 +24,15 @@ const LABEL = "mb-1 block text-xs font-medium text-muted";
 
 interface Props {
   today: string;
-  /** 1 September of the first school year the copy has attendance for. */
-  earliest: string;
-  /** Newest first. */
-  years: Choice[];
-  semesters: Choice[];
-  weeks: Choice[];
+  /** School years from 2022/23, with their semesters and weeks. */
+  periods: ReportPeriods;
   covers: string;
-  /** The first day the copy has lesson registers for; earlier periods use AM/PM registration. */
-  lessonsFrom: string | null;
+  /** The dates the copy has lesson registers and AM/PM registration for. */
+  lesson: Span | null;
+  session: Span | null;
 }
+
+const NO_DATA = " (no data in the copy)";
 
 /** The reports of the Reports page: choose what the report is about, then download it. */
 export function ReportsPanel(p: Props) {
@@ -50,23 +45,28 @@ export function ReportsPanel(p: Props) {
 }
 
 /**
- * Period controls shared by both reports: the kind of period, then which one. Returns the chosen
- * dates, or null while custom dates are not a valid period.
+ * Period controls shared by both reports: the kind of period, then which one. Weeks are listed one
+ * school year at a time, as in the chat's period picker. Returns the chosen dates, or null while
+ * custom dates are not a valid period.
  */
 function usePeriod(p: Props, kinds: Kind[], start: Kind, idPrefix: string) {
+  const { years, semesters, weeks, earliest } = p.periods;
+  const thisYear = schoolYearOf(p.today);
+  const weeksIn = (y: number) => weeks.filter((w) => w.year === y);
   const [kind, setKind] = useState<Kind>(start);
+  const [weekYear, setWeekYear] = useState(thisYear);
   // Last week is the usual weekly report: this week is still running.
-  const [week, setWeek] = useState(p.weeks[1]?.from ?? p.weeks[0]?.from ?? "");
-  const [semester, setSemester] = useState(p.semesters[0]?.from ?? "");
-  const [year, setYear] = useState(p.years[0]?.from ?? "");
-  const [from, setFrom] = useState(p.years[0]?.from ?? p.today);
+  const [week, setWeek] = useState(() => (weeksIn(thisYear)[1] ?? weeksIn(thisYear)[0])?.from ?? "");
+  const [semester, setSemester] = useState(semesters[0]?.from ?? "");
+  const [year, setYear] = useState(years[0]?.from ?? "");
+  const [from, setFrom] = useState(years[0]?.from ?? p.today);
   const [to, setTo] = useState(p.today);
 
-  const list = kind === "week" ? p.weeks : kind === "semester" ? p.semesters : p.years;
+  const list = kind === "week" ? weeksIn(weekYear) : kind === "semester" ? semesters : years;
   const picked = kind === "week" ? week : kind === "semester" ? semester : year;
   const setPicked = kind === "week" ? setWeek : kind === "semester" ? setSemester : setYear;
-  const choice = list.find((c) => c.from === picked) ?? null;
-  const customOk = DAY.test(from) && DAY.test(to) && from <= to && from <= p.today && from >= p.earliest;
+  const choice: Choice | null = list.find((c) => c.from === picked) ?? null;
+  const customOk = DAY.test(from) && DAY.test(to) && from <= to && from <= p.today && from >= earliest;
   const range = kind === "custom" ? (customOk ? { from, to } : null) : choice ? { from: choice.from, to: choice.to } : null;
   const names: Record<Kind, string> = { week: "A week", semester: "A semester", year: "A school year", custom: "Choose dates" };
 
@@ -85,19 +85,43 @@ function usePeriod(p: Props, kinds: Kind[], start: Kind, idPrefix: string) {
             ))}
           </select>
         </div>
+        {kind === "week" && (
+          <div>
+            <label htmlFor={`${idPrefix}-week-year`} className={LABEL}>
+              School year
+            </label>
+            <select
+              id={`${idPrefix}-week-year`}
+              value={weekYear}
+              onChange={(e) => {
+                const y = Number(e.target.value);
+                setWeekYear(y);
+                setWeek(weeksIn(y)[0]?.from ?? "");
+              }}
+              className={FIELD}
+            >
+              {years.map((y) => (
+                <option key={y.year} value={y.year}>
+                  {schoolYearLabel(y.year)}
+                  {y.empty ? NO_DATA : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {kind === "custom" ? (
           <>
             <div>
               <label htmlFor={`${idPrefix}-from`} className={LABEL}>
                 From
               </label>
-              <input id={`${idPrefix}-from`} type="date" value={from} min={p.earliest} max={p.today} onChange={(e) => setFrom(e.target.value)} className={FIELD} />
+              <input id={`${idPrefix}-from`} type="date" value={from} min={earliest} max={p.today} onChange={(e) => setFrom(e.target.value)} className={FIELD} />
             </div>
             <div>
               <label htmlFor={`${idPrefix}-to`} className={LABEL}>
                 To
               </label>
-              <input id={`${idPrefix}-to`} type="date" value={to} min={p.earliest} onChange={(e) => setTo(e.target.value)} className={FIELD} />
+              <input id={`${idPrefix}-to`} type="date" value={to} min={earliest} onChange={(e) => setTo(e.target.value)} className={FIELD} />
             </div>
           </>
         ) : (
@@ -109,25 +133,38 @@ function usePeriod(p: Props, kinds: Kind[], start: Kind, idPrefix: string) {
               {list.map((c) => (
                 <option key={c.from} value={c.from}>
                   {c.label}
+                  {c.empty && kind !== "week" ? NO_DATA : ""}
                 </option>
               ))}
             </select>
           </div>
         )}
       </div>
-      {kind === "custom" && !customOk && <p className="mt-2 text-xs text-red-700">Choose a start date from {nice(p.earliest)} on that is not after the end date or after today.</p>}
+      {kind === "custom" && !customOk && <p className="mt-2 text-xs text-red-700">Choose a start date from {nice(earliest)} on that is not after the end date or after today.</p>}
       {kind === "semester" && <p className="mt-2 text-xs text-muted">Semester 1 is 1 September to 31 December and semester 2 is 1 January to 30 June. For other dates use &ldquo;Choose dates&rdquo;.</p>}
     </>
   );
   return { range, controls, label: kind === "custom" ? null : (choice?.label ?? null) };
 }
 
-/** A line under the period when it has no lesson registers, so the reader knows which marks the report uses. */
-function RegistrationNote({ range, lessonsFrom }: { range: { from: string; to: string } | null; lessonsFrom: string | null }) {
-  if (!range || (lessonsFrom && range.to >= lessonsFrom)) return null;
+/**
+ * A line under the period about the marks the copy holds for it: none at all (the report will say
+ * so), or the AM/PM registration only (the report uses it instead of lesson registers).
+ */
+function DataNote({ range, p }: { range: { from: string; to: string } | null; p: Props }) {
+  if (!range) return null;
+  const to = range.to < p.today ? range.to : p.today;
+  const copy = attendanceCopy(p, range.from, to);
+  if (!copy.has)
+    return (
+      <p className="mt-2 text-xs text-amber-700">
+        The copy of Bromcom has no attendance marks for this period{copy.from && copy.to ? `: it has them from ${nice(copy.from)} to ${nice(copy.to)}` : ""}. You can still download the report; it will have no attendance figures.
+      </p>
+    );
+  if (covers(p.lesson, range.from, to)) return null;
   return (
     <p className="mt-2 text-xs text-muted">
-      The copy has no lesson registers for this period{lessonsFrom ? ` (they start on ${nice(lessonsFrom)})` : ""}, so the report uses the AM/PM registration of each school day. Tutors, heads of section and school leaders see it.
+      The copy has no lesson registers for this period{p.lesson ? ` (they start on ${nice(p.lesson.from)})` : ""}, so the report uses the AM/PM registration of each school day. Tutors, heads of section and school leaders see it.
     </p>
   );
 }
@@ -221,7 +258,7 @@ function StudentBrief(p: Props) {
       )}
 
       <div className="mt-4">{period.controls}</div>
-      <RegistrationNote range={range} lessonsFrom={p.lessonsFrom} />
+      <DataNote range={range} p={p} />
 
       {student && range ? (
         <ReportCard title={`Student brief: ${student.name}`} description={[student.detail, `${nice(range.from)} to ${nice(range.to)}`].filter(Boolean).join(" · ")} href={href} />
@@ -241,7 +278,7 @@ function Attendance(p: Props) {
     <Card title="Attendance report" subtitle="A week, a semester, a school year or any dates: the total, the trend, year groups or classes, the most absent and late students, the 30% absence limit and registers. A week is compared with the week before.">
       {period.controls}
       {tooLong && <p className="mt-2 text-xs text-red-700">An attendance report covers one school year at most. Choose a shorter period.</p>}
-      <RegistrationNote range={range} lessonsFrom={p.lessonsFrom} />
+      <DataNote range={range} p={p} />
       {range && !tooLong && (
         <ReportCard
           title={days === 7 && period.label ? "Weekly attendance report" : "Attendance report"}

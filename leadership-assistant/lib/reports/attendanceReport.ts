@@ -27,6 +27,7 @@ import {
   type RegisterSummary,
   type Scope,
 } from "@/lib/data";
+import { attendanceCopy, dataCoverage, type AttendanceCopy } from "@/lib/data/coverage";
 import { chartSvg } from "@/lib/pdf/chart";
 import { dataGrid } from "@/lib/pdf/table";
 import { CONTENT_WIDTH } from "@/lib/pdf/text";
@@ -77,6 +78,17 @@ export interface AttendanceReportData {
   registers: RegisterSummary | null;
   /** Lesson level only: teachers with lessons without a register, most missing first. */
   missingByTeacher: RegisterCompletionRow[];
+  /** Whether the copy holds attendance marks in the period at all, whoever may see them (D66). */
+  copy: AttendanceCopy;
+}
+
+/**
+ * The note for a period the copy has no attendance marks for, so an empty report is not read as
+ * "nobody was absent" or "you may not see this".
+ */
+export function noCopyNote(copy: AttendanceCopy, span: string): string {
+  const held = copy.from && copy.to ? `it has them from ${describeDays(copy.from, copy.from)} to ${describeDays(copy.to, copy.to)}` : "it has none yet";
+  return `The app's copy of Bromcom has no attendance marks for ${span}: ${held}. That is why there are no attendance figures here, whoever opens the report.`;
 }
 
 export const LIMITS = { students: 15, groups: 40, teachers: 12, overLimit: 15, trendDays: 14 };
@@ -122,7 +134,8 @@ export async function attendanceReportData(db: Db, scope: Scope, f: { range: Dat
     const was = new Map(before.map((r) => [r.key, r.attendancePct]));
     return sort(now.map((r) => ({ label: r.label ?? "Unknown", ...totals(r), previousPct: week ? (was.get(r.key) ?? null) : null })));
   };
-  const base = { range: f.range, countedTo: range.to, week, whole, minAbsent, minLates, registers };
+  const copy = attendanceCopy(await dataCoverage(db), range.from, range.to);
+  const base = { range: f.range, countedTo: range.to, week, whole, minAbsent, minLates, registers, copy };
 
   if (level === "session") {
     const by = whole ? "year_group" : "tutor_group";
@@ -245,6 +258,8 @@ export function attendanceReportDocument(d: AttendanceReportData, ctx: Attendanc
     );
 
   const content: Content[] = [tiles(head)];
+  const noCopy = marked === 0 && !d.copy.has;
+  if (noCopy) content.push(callout(noCopyNote(d.copy, span)));
   if (!lesson)
     content.push(
       callout(
@@ -332,7 +347,7 @@ export function attendanceReportDocument(d: AttendanceReportData, ctx: Attendanc
     subtitle: ctx.covers,
     meta: [
       d.week ? ["Compared with", `Week of ${describeDays(addDays(d.range.from, -7), addDays(d.range.from, -1))}`] : ["Period", describeDays(d.range.from, d.range.to)],
-      ["Marks used", lesson ? "Lesson registers" : "AM/PM registration (no lesson registers in this period)"],
+      ["Marks used", noCopy ? "None: the copy has no attendance marks for this period" : lesson ? "Lesson registers" : "AM/PM registration (no lesson registers in this period)"],
       ["Prepared", `${dateTime(ctx.now)} (Tbilisi time) by ${by}`],
       ["Data as of", ctx.asOf],
     ],

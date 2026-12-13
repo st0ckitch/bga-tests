@@ -27,9 +27,11 @@ import {
   type Scope,
   type SessionRow,
 } from "@/lib/data";
+import { attendanceCopy, dataCoverage, type AttendanceCopy } from "@/lib/data/coverage";
 import { chartSvg } from "@/lib/pdf/chart";
 import { dataGrid } from "@/lib/pdf/table";
 import { CONTENT_WIDTH } from "@/lib/pdf/text";
+import { noCopyNote } from "./attendanceReport";
 import { bullets, callout, count, dateTime, follow, heading, pct, plural, quiet, reportDocument, small, tiles, type ReportTile, type Tone } from "./layout";
 
 export interface StudentBriefData {
@@ -47,6 +49,8 @@ export interface StudentBriefData {
   events: BehaviourEventRow[];
   /** How complete the registers are in the period, within the reader's access (D60). */
   registers: RegisterSummary | null;
+  /** Whether the copy holds attendance marks in the period at all, whoever may see them (D66). */
+  copy: AttendanceCopy;
 }
 
 /** Limits that keep the brief to about one page. */
@@ -76,6 +80,7 @@ export async function studentBriefData(db: Db, scope: Scope, f: { studentId: str
     behaviour: profile.behaviour,
     events: profile.recentEvents,
     registers,
+    copy: attendanceCopy(await dataCoverage(db), f.range.from, f.range.to),
   };
 }
 
@@ -141,6 +146,7 @@ export function studentBriefDocument(d: StudentBriefData, ctx: BriefContext): TD
   });
 
   const content: Content[] = [tiles(head)];
+  if (marked === 0 && !daily && !d.copy.has) content.push(callout(noCopyNote(d.copy, "this period")));
   if (daily) content.push(callout("The app's copy has no lesson registers for this period, so attendance here is the AM/PM registration of each school day: two sessions a day, not lessons."));
 
   if (d.registers && registersThin(d.registers) && d.registers.lessons > 0)

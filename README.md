@@ -18,6 +18,7 @@ Open http://localhost:4310
 
 - **Students** — add each applicant, get their personal access code, and tick which tests they can see. Regenerate codes, delete attempts to allow a retake.
 
+- **Results** — every finished test by student, with what still needs a teacher's mark; CSV export.
 - **Dashboard** — every attempt with status, score, score-distribution chart, review queue.
 - **Attempt review** — per-question view of the student's answer, the key/criteria, the AI's mark
   and feedback; override any score, add feedback, mark the attempt reviewed.
@@ -37,6 +38,48 @@ Open http://localhost:4310
    feedback with a confidence level.
 3. The teacher reviews and can override every mark; teacher marks are never overwritten.
    "Re-run AI" is available per attempt.
+
+**Always marked by a teacher (never by the AI):**
+
+- **Georgian tests** - the whole test. Multiple-choice answers are pre-marked against the key
+  as a starting point; every written answer waits for the teacher, and the attempt stays
+  "Needs marking" until a teacher marks it as reviewed.
+- **Writing in any subject** - every open-response question and every rubric-marked task.
+
+Until those answers have a mark, the score is shown as "so far" and pass/fail is withheld.
+The **Results** page lists every finished test by student (filter by grade, subject and
+marking state, download as CSV).
+
+## Email notifications
+
+When a student finishes a test (or their time runs out), the people listed under
+**Settings -> Email notifications** get an email with the student, test, automatic score, how
+many answers need a teacher's mark, and a link to the result. Defaults:
+`artyom.ananov@bga.ge`, `ani.tsartsidze@bga.ge`. The outcome is shown on each attempt, with a
+"Send again" button; Settings has "Send a test email".
+
+The server needs one way to send mail - set **one** of these in Railway -> Variables:
+
+| Option | Variables |
+|---|---|
+| Google Apps Script (free, sends from a school Google account, no DNS changes) | `NOTIFY_WEBHOOK_URL`, `NOTIFY_WEBHOOK_SECRET` |
+| [Resend](https://resend.com) (needs the sending domain verified) | `RESEND_API_KEY`, `MAIL_FROM` (e.g. `BGA tests <tests@bga.ge>`) |
+| SMTP (Railway only allows outbound SMTP on the Pro plan) | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` |
+
+Apps Script: at https://script.google.com create a project with the code below, set your own
+secret, then **Deploy -> New deployment -> Web app** (execute as *Me*, access *Anyone*) and
+put the web-app URL in `NOTIFY_WEBHOOK_URL` and the same secret in `NOTIFY_WEBHOOK_SECRET`.
+
+```js
+function doPost(e) {
+  var m = JSON.parse(e.postData.contents);
+  if (m.secret !== 'CHANGE-ME') return ContentService.createTextOutput('forbidden');
+  MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.text, htmlBody: m.html, name: 'BGA entrance tests' });
+  return ContentService.createTextOutput('ok');
+}
+```
+
+Links in the emails use the Railway domain automatically; set `PUBLIC_URL` to override it.
 
 Official mark schemes are entered verbatim and the answer key is **locked**: changes wait for
 an approver (approver password, set with `APPROVER_PASSWORD` or once in Settings). See

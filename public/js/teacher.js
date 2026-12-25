@@ -3,13 +3,20 @@ const app = document.getElementById('app');
 let token = sessionStorage.getItem('bga_teacher_token');
 let overview = null; // { tests, attempts, settings }
 let dashFilter = { testId: 'all', status: 'all' };
+let testsGrade = 'all'; // grade filter on the Tests page
+let resFilter = { grade: 'all', subject: 'all', state: 'all', q: '' };
+
+// same rule as the server: Georgian tests and all writing tasks are marked by teachers, never by AI
+const teacherMarked = (test, q) => test.subject === 'georgian' || q.type === 'open_response' || !!q.rubricId;
+const gradeOrder = (g) => (g === 'DP' ? 99 : parseInt(g, 10) || 0);
+const gradesOf = (tests) => [...new Set(tests.map((t) => String(t.grade)))].sort((a, b) => gradeOrder(a) - gradeOrder(b));
 
 const STATUS_META = {
   in_progress:  { label: 'In progress',  cls: '' },
   submitted:    { label: 'Submitted',    cls: 'accent' },
   grading:      { label: 'AI grading…',  cls: 'accent' },
   graded:       { label: 'AI graded',    cls: 'good' },
-  needs_review: { label: 'Needs review', cls: 'warn' },
+  needs_review: { label: 'Needs marking', cls: 'warn' },
   reviewed:     { label: 'Reviewed',     cls: 'good' },
 };
 
@@ -32,6 +39,7 @@ async function route() {
   try {
     if (page === 'attempt' && arg) return await renderAttempt(arg);
     if (page === 'tests') return await renderTests();
+    if (page === 'results') return await renderResults();
     if (page === 'students') return await renderStudents();
     if (page === 'student' && arg) return await renderStudentEdit(arg);
     if (page === 'test' && arg) return await renderTestEditor(arg);
@@ -74,6 +82,7 @@ function shell(active, contentHtml, title, sub) {
         <div><div class="brand-name">BGA</div><div class="brand-sub">teacher portal</div></div></div>
       <div class="nav-label">Overview</div>
       <a class="nav-item ${active === 'dashboard' ? 'active' : ''}" href="#/dashboard">${ico('dash')} Dashboard</a>
+      <a class="nav-item ${active === 'results' ? 'active' : ''}" href="#/results">${ico('check')} Results</a>
       <a class="nav-item ${active === 'tests' ? 'active' : ''}" href="#/tests">${ico('doc')} Tests</a>
       <a class="nav-item ${active === 'students' ? 'active' : ''}" href="#/students">${ico('users')} Students</a>
       <div class="nav-label">System</div>
@@ -110,7 +119,7 @@ async function renderDashboard() {
       <div class="card tile"><div class="t-label">Attempts total</div><div class="t-value">${attempts.length}</div>
         <div class="t-foot">${submitted.length} submitted</div></div>
       <div class="card tile"><div class="t-label">Awaiting teacher review</div><div class="t-value">${pending.length}</div>
-        <div class="t-foot">${attempts.filter((a) => a.status === 'needs_review').length} flagged by AI</div></div>
+        <div class="t-foot">${attempts.filter((a) => a.toMark > 0).length} with answers to mark by hand</div></div>
       <div class="card tile"><div class="t-label">Reviewed &amp; final</div><div class="t-value">${reviewed.length}</div>
         <div class="t-foot">of ${submitted.length} submitted</div></div>
       <div class="card tile"><div class="t-label">Average score</div><div class="t-value">${avg}</div>
@@ -191,7 +200,9 @@ async function renderDashboard() {
       rows.map((a) => {
         const s = STATUS_META[a.status] || { label: a.status, cls: '' };
         const tst = tests.find((t) => t.id === a.testId);
-        const passChip = tst && tst.passMark != null && a.totalScore != null
+        const passChip = a.toMark > 0
+          ? ` <span class="chip warn">${a.toMark} to mark</span>`
+          : tst && tst.passMark != null && a.totalScore != null
           ? (a.totalScore >= tst.passMark
               ? ' <span class="chip good">Passed</span>'
               : ' <span class="chip bad">Below</span>')
@@ -215,14 +226,15 @@ async function renderAttempt(attemptId) {
   const s = STATUS_META[attempt.status] || { label: attempt.status, cls: '' };
   const passages = {};
   (test.sections || []).forEach((x) => (passages[x.id] = x));
+  const unmarked = () => test.questions.filter((q) => !attempt.grades[q.id]);
 
-  shell('dashboard', `
+  shell('results', `
     <div class="row" style="margin-bottom:18px">
-      <a class="btn btn-ghost btn-sm" href="#/dashboard">← Back</a>
+      <a class="btn btn-ghost btn-sm" href="javascript:history.back()">← Back</a>
       <span class="chip ${s.cls}"><span class="dot"></span>${s.label}</span>
       <span class="spacer"></span>
-      <button class="btn btn-soft btn-sm" id="regradeMissing">Run AI on unmarked</button>
-      <button class="btn btn-soft btn-sm" id="regradeAll">Re-run AI (all)</button>
+      ${test.subject === 'georgian' ? '' : `<button class="btn btn-soft btn-sm" id="regradeMissing">Run AI on unmarked</button>
+      <button class="btn btn-soft btn-sm" id="regradeAll">Re-run AI (all)</button>`}
       <button class="btn btn-danger btn-sm" id="deleteAttempt">Delete attempt (allow retake)</button>
       <button class="btn btn-primary btn-sm" id="markReviewed">${attempt.status === 'reviewed' ? '✓ Reviewed' : 'Mark as reviewed'}</button>
     </div>
@@ -236,7 +248,7 @@ async function renderAttempt(attemptId) {
         <div style="text-align:right">
           <div class="t-label" style="font-size:12px;color:var(--ink-3);font-weight:600">TOTAL SCORE</div>
           <div style="font-size:30px;font-weight:700" id="totalScore">${attempt.totalScore != null ? attempt.totalScore : '—'}<span style="font-size:16px;color:var(--ink-3)"> / ${attempt.maxScore}</span></div>
-          ${test.passMark != null ? `<div style="margin-top:4px">${attempt.totalScore != null
+          ${test.passMark != null ? `<div style="margin-top:4px" id="passLine">${attempt.totalScore != null && !unmarked().length
               ? (attempt.totalScore >= test.passMark
                   ? '<span class="chip good"><span class="dot"></span>Passed</span>'
                   : '<span class="chip bad"><span class="dot"></span>Below pass mark</span>')
@@ -245,8 +257,38 @@ async function renderAttempt(attemptId) {
         </div>
       </div>
     </div>
+    ${attempt.status === 'in_progress' ? '' : `<div class="card card-pad" id="markBanner" style="margin-bottom:18px"></div>`}
     <div class="grid" id="qlist"></div>
-  `, 'Attempt review', 'Check every answer; adjust AI marks where needed.');
+  `, 'Attempt review', 'Check every answer; enter marks for written work.');
+
+  function drawBanner() {
+    const box = document.getElementById('markBanner');
+    if (!box) return;
+    const left = unmarked();
+    const n = attempt.notification;
+    box.style.background = left.length ? 'var(--warn-bg)' : '';
+    box.innerHTML = `
+      <div><b>${left.length
+        ? `${left.length} answer${left.length === 1 ? '' : 's'} to mark by hand: question ${left.map((q) => esc(q.number)).join(', ')}`
+        : 'Every answer has a mark.'}</b>
+        ${left.length ? ' The total and pass/fail are not final until these are marked.' : ''}</div>
+      <div class="muted" style="margin-top:4px;font-size:13.5px">${test.subject === 'georgian'
+        ? 'Georgian tests are marked by teachers. Multiple-choice answers are pre-marked against the key - please check them; written answers need your mark. The AI checker is not used.'
+        : 'Writing and open tasks are always marked by a teacher. Multiple-choice and short answers are marked automatically.'}</div>
+      <div class="row muted" style="margin-top:8px;font-size:13px">
+        <span>${n && n.sentAt ? `✉️ Notification emailed ${fmtDate(n.sentAt)} to ${esc((n.to || []).join(', '))}`
+          : n && n.error ? `✉️ Notification email not sent: ${esc(n.error)}` : '✉️ No notification email sent yet'}</span>
+        <button class="btn btn-ghost btn-sm" id="resendNote">${n && n.sentAt ? 'Send again' : 'Send now'}</button>
+      </div>`;
+    document.getElementById('resendNote').onclick = async () => {
+      try {
+        const r = await tapi(`/api/teacher/attempts/${attempt.id}/notify`, { method: 'POST' });
+        toast('Notification sent to ' + r.to.join(', '));
+        renderAttempt(attemptId);
+      } catch (e) { toast(e.message); }
+    };
+  }
+  drawBanner();
 
   const qlist = document.getElementById('qlist');
   for (const q of test.questions) {
@@ -272,7 +314,7 @@ async function renderAttempt(attemptId) {
           q.markScheme ? `<details class="ms-box" ${q.answerKey ? '' : 'open'}><summary style="cursor:pointer"><b>Official mark scheme</b></summary>${md(q.markScheme)}</details>` : '',
           rubric ? `<details class="rubric-box"><summary style="cursor:pointer"><b>Rubric: ${esc(rubric.title)} (${rubric.points} marks)</b></summary>${md(rubric.text)}</details>` : '',
         ].join('') || '<div class="muted">No answer key - marked by criteria below.</div>';
-    const srcChip = g ? ({ auto: '<span class="chip">Auto-marked</span>', ai: '<span class="chip accent">AI-marked' + (g.aiConfidence ? ' · ' + esc(g.aiConfidence) : '') + '</span>', teacher: '<span class="chip good">Teacher</span>' })[g.source] || '' : '<span class="chip warn">Unmarked</span>';
+    const srcChip = g ? ({ auto: '<span class="chip">Auto-marked</span>', ai: '<span class="chip accent">AI-marked' + (g.aiConfidence ? ' · ' + esc(g.aiConfidence) : '') + '</span>', teacher: '<span class="chip good">Teacher</span>' })[g.source] || '' : `<span class="chip warn"><span class="dot"></span>${teacherMarked(test, q) ? 'Needs teacher marking' : 'Unmarked'}</span>`;
 
     const card = el(`<div class="card qcard">
       <div class="qhead">
@@ -284,7 +326,7 @@ async function renderAttempt(attemptId) {
       ${q.image ? `<img class="qimg" src="${esc(q.image)}" alt="">` : ''}
       <div class="ans-label">Student answer</div>${answerHtml}
       <div class="ans-label">Key / criteria</div>${keyHtml}
-      ${q.type !== 'multiple_choice' && q.type !== 'multi_select' ? `
+      ${q.type !== 'multiple_choice' && q.type !== 'multi_select' && !teacherMarked(test, q) ? `
         <div class="ans-label">Extra notes for the AI checker${test.keyLock && test.keyLock.locked ? ' - the key is locked, so saving sends this for approval' : ''}</div>
         <div class="row" style="align-items:flex-start">
           <textarea class="input" data-crit rows="2" placeholder="Anything the mark scheme leaves open…" style="flex:1">${esc(q.criteria || '')}</textarea>
@@ -319,13 +361,24 @@ async function renderAttempt(attemptId) {
       });
       document.getElementById('totalScore').innerHTML =
         `${r.totalScore}<span style="font-size:16px;color:var(--ink-3)"> / ${attempt.maxScore}</span>`;
+      attempt.grades[q.id] = { score: Number(scoreInput.value), source: 'teacher' };
+      attempt.totalScore = r.totalScore;
+      const chip = card.querySelector('.grade-row .chip');
+      if (chip) chip.outerHTML = '<span class="chip good">Teacher</span>';
+      drawBanner();
+      const pl = document.getElementById('passLine');
+      if (pl && !unmarked().length) pl.innerHTML = (r.totalScore >= test.passMark
+        ? '<span class="chip good"><span class="dot"></span>Passed</span>'
+        : '<span class="chip bad"><span class="dot"></span>Below pass mark</span>') + `<span class="muted" style="margin-left:6px">pass mark: ${test.passMark}</span>`;
       toast(`Question ${q.number} saved`);
     };
     qlist.appendChild(card);
   }
 
-  document.getElementById('regradeMissing').onclick = () => regrade('missing');
-  document.getElementById('regradeAll').onclick = () => regrade('all');
+  if (document.getElementById('regradeMissing')) {
+    document.getElementById('regradeMissing').onclick = () => regrade('missing');
+    document.getElementById('regradeAll').onclick = () => regrade('all');
+  }
   async function regrade(mode) {
     await tapi(`/api/teacher/attempts/${attempt.id}/regrade`, { method: 'POST', body: { mode } });
     toast('AI grading started — refresh in a moment');
@@ -340,6 +393,9 @@ async function renderAttempt(attemptId) {
     location.hash = '#/dashboard';
   };
   document.getElementById('markReviewed').onclick = async () => {
+    if (attempt.status === 'in_progress') return toast('The student has not finished yet');
+    const left = unmarked();
+    if (left.length && !confirm(`${left.length} answer(s) still have no mark (question ${left.map((q) => q.number).join(', ')}). Mark as reviewed anyway?`)) return;
     await tapi(`/api/teacher/attempts/${attempt.id}/status`, { method: 'PUT', body: { status: 'reviewed' } });
     toast('Marked as reviewed');
     renderAttempt(attemptId);
@@ -354,8 +410,14 @@ async function renderTests() {
     ['Secondary — Entrance', (t) => t.division === 'secondary' && t.track === 'entrance'],
     ['Secondary — Scholarship', (t) => t.division === 'secondary' && t.track === 'scholarship'],
   ];
-  shell('tests', groups.map(([label, fn]) => {
-    const list = overview.tests.filter(fn);
+  const grades = gradesOf(overview.tests);
+  if (testsGrade !== 'all' && !grades.includes(testsGrade)) testsGrade = 'all';
+  const shown = overview.tests.filter((t) => testsGrade === 'all' || String(t.grade) === testsGrade);
+  shell('tests', `<div class="row" style="margin-bottom:6px;flex-wrap:wrap"><span class="muted" style="font-weight:600">Grade</span>
+      <div class="seg" id="gradeSeg" style="flex-wrap:wrap">${[['all', 'All'], ...grades.map((g) => [g, g === 'DP' ? 'DP' : g])]
+        .map(([v, l]) => `<button data-g="${esc(v)}" class="${testsGrade === v ? 'active' : ''}">${esc(l)}</button>`).join('')}</div>
+      <span class="muted">${shown.length} of ${overview.tests.length} tests</span></div>` + groups.map(([label, fn]) => {
+    const list = shown.filter(fn);
     if (!list.length) return '';
     return `<div class="section-title"><span>${label}</span></div>
     <div class="card" style="overflow-x:auto"><table class="tbl">
@@ -375,6 +437,110 @@ async function renderTests() {
   }).join(''), 'Tests', `${overview.tests.length} tests imported. Click one to edit questions, keys and AI marking rules.`);
 
   document.querySelectorAll('tr.rowlink').forEach((tr) => (tr.onclick = () => (location.hash = '#/test/' + tr.dataset.id)));
+  document.querySelectorAll('#gradeSeg button').forEach((b) => (b.onclick = () => { testsGrade = b.dataset.g; renderTests(); }));
+}
+
+/* ---------- results ---------- */
+async function renderResults() {
+  overview = await tapi('/api/teacher/overview');
+  const tests = Object.fromEntries(overview.tests.map((t) => [t.id, t]));
+  const done = overview.attempts.filter((a) => a.status !== 'in_progress');
+  const grades = gradesOf(overview.tests.filter((t) => done.some((a) => a.testId === t.id)));
+  const outcome = (a) => {
+    const t = tests[a.testId];
+    if (a.toMark > 0) return { key: 'marking', html: `<span class="chip warn"><span class="dot"></span>${a.toMark} to mark</span>`, text: a.toMark + ' to mark' };
+    if (a.status !== 'reviewed') return { key: 'marking', html: '<span class="chip accent"><span class="dot"></span>To review</span>', text: 'To review' };
+    if (!t || t.passMark == null || a.totalScore == null) return { key: 'final', html: '<span class="chip good"><span class="dot"></span>Final</span>', text: 'Final' };
+    return a.totalScore >= t.passMark
+      ? { key: 'final', html: '<span class="chip good"><span class="dot"></span>Passed</span>', text: 'Passed' }
+      : { key: 'final', html: '<span class="chip bad"><span class="dot"></span>Below pass mark</span>', text: 'Below pass mark' };
+  };
+
+  shell('results', `
+    <div class="row" style="margin-bottom:14px;flex-wrap:wrap">
+      <input class="input" id="rQ" placeholder="Search student…" value="${esc(resFilter.q)}" style="max-width:220px">
+      <select class="input" id="rGrade" style="width:auto"><option value="all">All grades</option>
+        ${grades.map((g) => `<option value="${esc(g)}" ${resFilter.grade === g ? 'selected' : ''}>${esc(GRADE_LABEL(g))}</option>`).join('')}</select>
+      <select class="input" id="rSubj" style="width:auto"><option value="all">All subjects</option>
+        ${Object.entries(SUBJECT_META).map(([k, m]) => `<option value="${k}" ${resFilter.subject === k ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+      <div class="seg" id="rState">${[['all', 'All'], ['marking', 'To mark / review'], ['final', 'Final']]
+        .map(([v, l]) => `<button data-v="${v}" class="${resFilter.state === v ? 'active' : ''}">${l}</button>`).join('')}</div>
+      <span class="spacer"></span>
+      <button class="btn btn-soft btn-sm" id="rCsv">Download CSV</button>
+    </div>
+    <div id="rBody"></div>
+  `, 'Results', 'Every finished test, by student. Georgian and writing tasks wait for a teacher\'s mark.');
+
+  const rows = () => done.filter((a) => {
+    const t = tests[a.testId] || {};
+    return (resFilter.grade === 'all' || String(t.grade) === resFilter.grade) &&
+      (resFilter.subject === 'all' || t.subject === resFilter.subject) &&
+      (resFilter.state === 'all' || outcome(a).key === resFilter.state) &&
+      (!resFilter.q || (a.student.firstName + ' ' + a.student.lastName).toLowerCase().includes(resFilter.q.toLowerCase()));
+  });
+
+  function draw() {
+    const list = rows();
+    const body = document.getElementById('rBody');
+    if (!list.length) { body.innerHTML = '<div class="card"><div class="empty">No finished tests match.</div></div>'; return; }
+    const byStudent = new Map();
+    for (const a of list) {
+      const k = (a.student.lastName + ' ' + a.student.firstName).toLowerCase();
+      if (!byStudent.has(k)) byStudent.set(k, []);
+      byStudent.get(k).push(a);
+    }
+    body.innerHTML = [...byStudent.entries()].sort((x, y) => x[0].localeCompare(y[0])).map(([, atts]) => `
+      <div class="section-title"><span>${esc(atts[0].student.firstName)} ${esc(atts[0].student.lastName)}</span>
+        <span class="muted">${atts.length} test${atts.length === 1 ? '' : 's'}</span></div>
+      <div class="card" style="overflow-x:auto"><table class="tbl">
+        <tr><th>Test</th><th>Grade</th><th>Subject</th><th>Score</th><th>%</th><th>Result</th><th>Finished</th><th></th></tr>
+        ${atts.map((a) => {
+          const t = tests[a.testId] || {};
+          const sm = SUBJECT_META[t.subject] || {};
+          return `<tr class="rowlink" data-id="${a.id}">
+            <td><b>${esc(a.testTitle)}</b></td>
+            <td>${t.grade != null ? esc(GRADE_LABEL(t.grade)) : '—'}</td>
+            <td>${sm.icon || ''} ${sm.label || esc(t.subject || '')}</td>
+            <td>${a.totalScore != null ? `<b>${a.totalScore}</b> / ${a.maxScore}` : '—'}${a.toMark > 0 ? ' <span class="muted">so far</span>' : ''}</td>
+            <td>${a.totalScore != null && a.maxScore ? Math.round((a.totalScore / a.maxScore) * 100) + '%' : '—'}</td>
+            <td>${outcome(a).html}</td>
+            <td class="muted">${fmtDate(a.submittedAt)}${a.autoSubmitted ? ' · time ran out' : ''}</td>
+            <td><span class="btn btn-soft btn-sm">${a.toMark > 0 ? 'Mark' : 'Open'}</span></td></tr>`;
+        }).join('')}
+      </table></div>`).join('');
+    body.querySelectorAll('tr.rowlink').forEach((tr) => (tr.onclick = () => (location.hash = '#/attempt/' + tr.dataset.id)));
+  }
+  draw();
+
+  document.getElementById('rQ').oninput = (e) => { resFilter.q = e.target.value.trim(); draw(); };
+  document.getElementById('rGrade').onchange = (e) => { resFilter.grade = e.target.value; draw(); };
+  document.getElementById('rSubj').onchange = (e) => { resFilter.subject = e.target.value; draw(); };
+  document.querySelectorAll('#rState button').forEach((b) => (b.onclick = () => {
+    resFilter.state = b.dataset.v;
+    document.querySelectorAll('#rState button').forEach((x) => x.classList.toggle('active', x === b));
+    draw();
+  }));
+  document.getElementById('rCsv').onclick = () => {
+    const cell = (v) => {
+      let x = String(v == null ? '' : v);
+      if (/^[=+\-@]/.test(x)) x = "'" + x; // keep spreadsheets from reading a name as a formula
+      return '"' + x.replace(/"/g, '""') + '"';
+    };
+    const out = [['First name', 'Last name', 'Test', 'Grade', 'Subject', 'Score', 'Max', 'Percent', 'Pass mark', 'Result', 'Answers to mark', 'Finished']];
+    for (const a of rows()) {
+      const t = tests[a.testId] || {};
+      out.push([a.student.firstName, a.student.lastName, a.testTitle, t.grade, (SUBJECT_META[t.subject] || {}).label || t.subject,
+        a.totalScore, a.maxScore, a.totalScore != null && a.maxScore ? Math.round((a.totalScore / a.maxScore) * 100) : '',
+        t.passMark, outcome(a).text, a.toMark, a.submittedAt]);
+    }
+    const blob = new Blob(['\ufeff' + out.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' });
+    const link = el(`<a download="bga-results-${new Date().toISOString().slice(0, 10)}.csv"></a>`);
+    link.href = URL.createObjectURL(blob);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  };
 }
 
 /* ---------- test editor ---------- */
@@ -963,6 +1129,13 @@ async function renderSettings() {
         <input class="input" id="sKey" type="password" placeholder="sk-ant-… (leave empty to keep using the local Claude CLI)"></div>
       <div class="field"><label>Global marking rules (apply to every test; per-test rules are in each test's editor)</label>
         <textarea class="input" id="sRules" rows="5">${esc(s.globalRules || '')}</textarea></div>
+      <h2 style="font-size:17px;margin:22px 0 6px">Email notifications</h2>
+      <p class="muted" style="font-size:13.5px;margin-bottom:12px">These people get an email each time a student finishes a test.
+        ${s.emailTransport ? `<br><span class="chip good">Email delivery is set up (${esc(s.emailTransport)})</span>`
+          : '<br><span class="chip warn">Email delivery is not set up on the server yet - nothing is sent until it is (see the README)</span>'}</p>
+      <div class="field"><label>Recipients (one per line)</label>
+        <textarea class="input" id="sMails" rows="3">${esc((s.notifyEmails || []).join('\n'))}</textarea></div>
+      <button class="btn btn-soft btn-sm" id="testMail" style="margin-bottom:6px">Save &amp; send a test email</button>
       <h2 style="font-size:17px;margin:22px 0 14px">Access</h2>
       <div class="field"><label>Teacher password</label>
         <input class="input" id="sPw" type="text" placeholder="leave empty to keep current"></div>
@@ -978,8 +1151,16 @@ async function renderSettings() {
     </div>
   `, 'Settings', 'AI checker configuration and portal access.');
 
+  document.getElementById('testMail').onclick = async () => {
+    try {
+      await tapi('/api/teacher/settings', { method: 'PUT', body: { notifyEmails: document.getElementById('sMails').value } });
+      const r = await tapi('/api/teacher/notify-test', { method: 'POST' });
+      toast('Test email sent to ' + r.to.join(', '));
+    } catch (e) { toast(e.message); }
+  };
   document.getElementById('saveSettings').onclick = async () => {
     const body = {
+      notifyEmails: document.getElementById('sMails').value,
       aiModel: document.getElementById('sModel').value,
       globalRules: document.getElementById('sRules').value,
     };
@@ -1007,6 +1188,7 @@ function ico(name) {
     dash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
     doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h6"/></svg>',
     cog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10"/></svg>',
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><circle cx="17.5" cy="9.5" r="2.6"/><path d="M15.9 15.2c2.7.2 4.8 1.8 5.6 4.8"/></svg>',
   };

@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { store, id } = require('./lib/store');
 const { gradeAttempt, computeTotals } = require('./lib/grader');
+const notify = require('./lib/notify');
 const keylock = require('./lib/keylock');
 
 const app = express();
@@ -11,6 +12,20 @@ app.set('trust proxy', 1); // Railway/other proxies: real client IPs for the log
 const PORT = process.env.PORT || 4310;
 app.use(express.json({ limit: '4mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+// public address of the site, for links in notification emails
+let seenBase = null;
+app.use((req, res, next) => { seenBase = req.protocol + '://' + req.get('host'); next(); });
+function baseUrl() {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/+$/, '');
+  if (process.env.RAILWAY_PUBLIC_DOMAIN) return 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN;
+  return seenBase;
+}
+
+// a finished attempt: mark what can be marked automatically, then email the admissions team
+function finishAttempt(a) {
+  return gradeAttempt(a.id).then(() => notify.notifyFinished(a.id, baseUrl())).catch((e) => console.error('[finish]', a.id, e.message));
+}
 
 // ---------- helpers ----------
 const teacherTokens = new Set();
@@ -75,7 +90,7 @@ function finalizeIfExpired(a) {
     a.submittedAt = a.deadline;
     a.autoSubmitted = true;
     store.saveAttempt(a);
-    gradeAttempt(a.id);
+    finishAttempt(a);
   }
   return a;
 }
@@ -104,6 +119,11 @@ function throttled(ip) {
 function noteFail(ip) {
   loginFails.get(ip).push(Date.now());
 }
+
+// attempts whose time ran out while nobody was looking still get finalized (and notified)
+setInterval(() => {
+  try { store.listAttempts().forEach(finalizeIfExpired); } catch (e) { console.error('[sweep]', e.message); }
+}, 60000).unref();
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
@@ -221,7 +241,7 @@ app.post('/api/attempts/:id/submit', (req, res) => {
   a.status = 'submitted';
   a.submittedAt = new Date().toISOString();
   store.saveAttempt(a);
-  gradeAttempt(a.id); // async — runs in background
+  finishAttempt(a); // async — runs in background
   res.json({ ok: true });
 });
 
@@ -238,6 +258,7 @@ app.post('/api/session/teacher', (req, res) => {
 app.get('/api/teacher/overview', requireTeacher, (req, res) => {
   const tests = store.listTests();
   const attempts = store.listAttempts().map(finalizeIfExpired);
+  const byId = Object.fromEntries(tests.map((t) => [t.id, t]));
   res.json({
     tests: tests.map((t) => ({
       ...publicTestMeta(t),
@@ -265,9 +286,14 @@ app.get('/api/teacher/overview', requireTeacher, (req, res) => {
       submittedAt: a.submittedAt,
       totalScore: a.totalScore,
       maxScore: a.maxScore,
+      autoSubmitted: !!a.autoSubmitted,
+      // answers still waiting for a teacher's mark
+      toMark: a.status === 'in_progress' || !byId[a.testId] ? 0 : byId[a.testId].questions.filter((q) => !a.grades[q.id]).length,
+      notified: a.notification ? (a.notification.sentAt ? 'sent' : 'failed') : null,
     })),
     settings: (({ teacherPassword, anthropicApiKey, approverPassword, ...s }) => ({
       ...s,
+      emailTransport: notify.transportName(),
       hasApiKey: !!(anthropicApiKey || process.env.ANTHROPIC_API_KEY),
       hasApproverPassword: !!approverPassword,
       approverFromEnv: !!process.env.APPROVER_PASSWORD,
@@ -524,10 +550,29 @@ app.delete('/api/teacher/attempts/:id', requireTeacher, (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- teacher: email notifications ----------
+app.post('/api/teacher/notify-test', requireTeacher, async (req, res) => {
+  try {
+    res.json({ ok: true, to: await notify.sendTest(baseUrl()) });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
+app.post('/api/teacher/attempts/:id/notify', requireTeacher, async (req, res) => {
+  const a = store.getAttempt(req.params.id);
+  if (!a) return res.status(404).json({ error: 'not found' });
+  if (a.status === 'in_progress') return res.status(409).json({ error: 'not submitted yet' });
+  const n = await notify.notifyFinished(a.id, baseUrl(), { force: true });
+  if (n.error) return res.status(502).json({ error: n.error });
+  res.json({ ok: true, to: n.to });
+});
+
 app.put('/api/teacher/settings', requireTeacher, (req, res) => {
   const allowed = ['teacherPassword', 'aiModel', 'anthropicApiKey', 'globalRules'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
+  if (req.body && req.body.notifyEmails !== undefined) patch.notifyEmails = notify.cleanEmails(req.body.notifyEmails);
   const newApprover = req.body && typeof req.body.approverPassword === 'string' ? req.body.approverPassword.trim() : '';
   if (newApprover) {
     if (process.env.APPROVER_PASSWORD)

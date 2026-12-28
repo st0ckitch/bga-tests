@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { store, id } = require('./lib/store');
 const { gradeAttempt, computeTotals, isTeacherMarked } = require('./lib/grader');
 const keylock = require('./lib/keylock');
+const staff = require('./lib/staff');
 const { notifySubmitted } = require('./lib/notify');
 
 const app = express();
@@ -14,12 +15,26 @@ app.use(express.json({ limit: '4mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- helpers ----------
-const teacherTokens = new Set();
+const teacherTokens = new Map(); // token -> subject account, or null for the full portal
 
 function requireTeacher(req, res, next) {
   const token = req.headers['x-teacher-token'];
   if (!token || !teacherTokens.has(token)) return res.status(401).json({ error: 'unauthorized' });
+  req.account = teacherTokens.get(token);
   next();
+}
+// everything except marking is for the full portal
+function requireAdmin(req, res, next) {
+  requireTeacher(req, res, () =>
+    req.account ? res.status(403).json({ error: 'Your account can only mark tests.' }) : next());
+}
+const subjectOf = (a) => (store.getTest(a.testId) || {}).subject;
+// a subject teacher reaches submitted attempts of their own subject; others look missing
+const canSee = (req, a) => !!a && (!req.account || (a.status !== 'in_progress' && subjectOf(a) === req.account.subject));
+function reviewable(req, res) {
+  const a = finalizeIfExpired(store.getAttempt(req.params.id));
+  if (!canSee(req, a)) { res.status(404).json({ error: 'not found' }); return null; }
+  return a;
 }
 
 function publicTestMeta(t) {
@@ -231,17 +246,24 @@ app.post('/api/attempts/:id/submit', (req, res) => {
 // ---------- teacher API ----------
 app.post('/api/session/teacher', (req, res) => {
   const { password } = req.body || {};
-  if (password !== store.settings().teacherPassword)
+  if (throttled(req.ip)) return res.status(429).json({ error: 'Too many tries. Wait a few minutes.' });
+  const full = password === store.settings().teacherPassword;
+  const account = full ? null : staff.byPassword(password);
+  if (!full && !account) {
+    noteFail(req.ip);
     return res.status(401).json({ error: 'wrong password' });
+  }
   const token = crypto.randomBytes(24).toString('base64url');
-  teacherTokens.add(token);
+  teacherTokens.set(token, account);
   res.json({ token });
 });
 
 app.get('/api/teacher/overview', requireTeacher, (req, res) => {
-  const tests = store.listTests();
-  const attempts = store.listAttempts().map(finalizeIfExpired);
+  const mine = req.account && req.account.subject;
+  const tests = store.listTests().filter((t) => !mine || t.subject === mine);
+  const attempts = store.listAttempts().map(finalizeIfExpired).filter((a) => canSee(req, a));
   res.json({
+    account: req.account ? { name: req.account.name, subject: mine } : null,
     tests: tests.map((t) => ({
       ...publicTestMeta(t),
       passMark: t.passMark == null ? null : t.passMark,
@@ -269,7 +291,7 @@ app.get('/api/teacher/overview', requireTeacher, (req, res) => {
       totalScore: a.totalScore,
       maxScore: a.maxScore,
     })),
-    settings: (({ teacherPassword, anthropicApiKey, approverPassword, ...s }) => ({
+    settings: req.account ? null : (({ teacherPassword, anthropicApiKey, approverPassword, ...s }) => ({
       ...s,
       hasApiKey: !!(anthropicApiKey || process.env.ANTHROPIC_API_KEY),
       hasApproverPassword: !!approverPassword,
@@ -278,7 +300,7 @@ app.get('/api/teacher/overview', requireTeacher, (req, res) => {
   });
 });
 
-app.get('/api/teacher/tests/:id', requireTeacher, (req, res) => {
+app.get('/api/teacher/tests/:id', requireAdmin, (req, res) => {
   const t = store.getTest(req.params.id);
   if (!t) return res.status(404).json({ error: 'not found' });
   res.json(t);
@@ -287,7 +309,7 @@ app.get('/api/teacher/tests/:id', requireTeacher, (req, res) => {
 // server-owned fields a client can never overwrite through a normal save
 const SERVER_FIELDS = ['keyLock', 'pendingChange', 'keyHistory', 'revision', 'archived'];
 
-app.put('/api/teacher/tests/:id', requireTeacher, (req, res) => {
+app.put('/api/teacher/tests/:id', requireAdmin, (req, res) => {
   const t = store.getTest(req.params.id);
   if (!t) return res.status(404).json({ error: 'not found' });
   const next = req.body;
@@ -353,7 +375,7 @@ function logKey(t, action, req, extra) {
   });
 }
 
-app.post('/api/teacher/tests/:id/lock', requireTeacher, (req, res) => {
+app.post('/api/teacher/tests/:id/lock', requireAdmin, (req, res) => {
   const t = store.getTest(req.params.id);
   if (!t) return res.status(404).json({ error: 'not found' });
   if (!approverOk(req, res)) return;
@@ -363,7 +385,7 @@ app.post('/api/teacher/tests/:id/lock', requireTeacher, (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/teacher/tests/:id/unlock', requireTeacher, (req, res) => {
+app.post('/api/teacher/tests/:id/unlock', requireAdmin, (req, res) => {
   const t = store.getTest(req.params.id);
   if (!t) return res.status(404).json({ error: 'not found' });
   if (!approverOk(req, res)) return;
@@ -374,7 +396,7 @@ app.post('/api/teacher/tests/:id/unlock', requireTeacher, (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/teacher/tests/:id/approve', requireTeacher, (req, res) => {
+app.post('/api/teacher/tests/:id/approve', requireAdmin, (req, res) => {
   const t = store.getTest(req.params.id);
   if (!t) return res.status(404).json({ error: 'not found' });
   if (!t.pendingChange) return res.status(409).json({ error: 'nothing waiting for approval' });
@@ -390,7 +412,7 @@ app.post('/api/teacher/tests/:id/approve', requireTeacher, (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/teacher/tests/:id/reject', requireTeacher, (req, res) => {
+app.post('/api/teacher/tests/:id/reject', requireAdmin, (req, res) => {
   // anyone signed in may withdraw a pending change; nothing in the key changes
   const t = store.getTest(req.params.id);
   if (!t) return res.status(404).json({ error: 'not found' });
@@ -403,22 +425,22 @@ app.post('/api/teacher/tests/:id/reject', requireTeacher, (req, res) => {
 });
 
 app.get('/api/teacher/attempts/:id', requireTeacher, (req, res) => {
-  const a = store.getAttempt(req.params.id);
-  if (!a) return res.status(404).json({ error: 'not found' });
-  finalizeIfExpired(a);
+  const a = reviewable(req, res);
+  if (!a) return;
   const t = store.getTest(a.testId);
   const roster = a.studentId ? store.getStudent(a.studentId) : null;
   res.json({
     attempt: a,
     test: t,
-    studentCode: roster ? roster.code : null,
+    studentCode: roster && !req.account ? roster.code : null,
     teacherMarkedIds: t ? t.questions.filter((q) => isTeacherMarked(t, q)).map((q) => q.id) : [],
   });
 });
 
 app.put('/api/teacher/attempts/:id/grade', requireTeacher, (req, res) => {
-  const a = store.getAttempt(req.params.id);
-  if (!a) return res.status(404).json({ error: 'not found' });
+  const a = reviewable(req, res);
+  if (!a) return;
+  if (a.status === 'grading') return res.status(409).json({ error: 'Claude is still checking this test' });
   const { questionId, score, feedback } = req.body || {};
   const t = store.getTest(a.testId);
   const q = t && t.questions.find((x) => x.id === questionId);
@@ -440,8 +462,9 @@ app.put('/api/teacher/attempts/:id/grade', requireTeacher, (req, res) => {
 });
 
 app.post('/api/teacher/attempts/:id/regrade', requireTeacher, (req, res) => {
-  const a = store.getAttempt(req.params.id);
-  if (!a) return res.status(404).json({ error: 'not found' });
+  const a = reviewable(req, res);
+  if (!a) return;
+  if (a.status === 'grading') return res.status(409).json({ error: 'Claude is still checking this test' });
   if (a.status === 'in_progress') return res.status(409).json({ error: 'not submitted yet' });
   const mode = (req.body && req.body.mode) || 'missing'; // 'missing' | 'all'
   gradeAttempt(a.id, { aiOnlyMissing: mode !== 'all' });
@@ -449,8 +472,9 @@ app.post('/api/teacher/attempts/:id/regrade', requireTeacher, (req, res) => {
 });
 
 app.put('/api/teacher/attempts/:id/status', requireTeacher, (req, res) => {
-  const a = store.getAttempt(req.params.id);
-  if (!a) return res.status(404).json({ error: 'not found' });
+  const a = reviewable(req, res);
+  if (!a) return;
+  if (a.status === 'grading') return res.status(409).json({ error: 'Claude is still checking this test' });
   const { status } = req.body || {};
   if (!['submitted', 'graded', 'needs_review', 'reviewed'].includes(status))
     return res.status(400).json({ error: 'invalid status' });
@@ -460,7 +484,7 @@ app.put('/api/teacher/attempts/:id/status', requireTeacher, (req, res) => {
 });
 
 // ---------- teacher: students ----------
-app.get('/api/teacher/students', requireTeacher, (req, res) => {
+app.get('/api/teacher/students', requireAdmin, (req, res) => {
   const attempts = store.listAttempts();
   res.json(
     store.listStudents().map((st) => ({
@@ -472,14 +496,14 @@ app.get('/api/teacher/students', requireTeacher, (req, res) => {
   );
 });
 
-app.post('/api/teacher/students', requireTeacher, (req, res) => {
+app.post('/api/teacher/students', requireAdmin, (req, res) => {
   const firstName = String((req.body && req.body.firstName) || '').trim();
   const lastName = String((req.body && req.body.lastName) || '').trim();
   if (!firstName || !lastName) return res.status(400).json({ error: 'name required' });
   res.json(store.createStudent({ firstName, lastName }));
 });
 
-app.put('/api/teacher/students/:id', requireTeacher, (req, res) => {
+app.put('/api/teacher/students/:id', requireAdmin, (req, res) => {
   const st = store.getStudent(req.params.id);
   if (!st) return res.status(404).json({ error: 'not found' });
   const b = req.body || {};
@@ -491,7 +515,7 @@ app.put('/api/teacher/students/:id', requireTeacher, (req, res) => {
   res.json(st);
 });
 
-app.post('/api/teacher/students/:id/regenerate-code', requireTeacher, (req, res) => {
+app.post('/api/teacher/students/:id/regenerate-code', requireAdmin, (req, res) => {
   const st = store.getStudent(req.params.id);
   if (!st) return res.status(404).json({ error: 'not found' });
   st.code = store.accessCode();
@@ -499,7 +523,7 @@ app.post('/api/teacher/students/:id/regenerate-code', requireTeacher, (req, res)
   res.json(st);
 });
 
-app.delete('/api/teacher/students/:id', requireTeacher, (req, res) => {
+app.delete('/api/teacher/students/:id', requireAdmin, (req, res) => {
   const st = store.getStudent(req.params.id);
   if (!st) return res.status(404).json({ error: 'not found' });
   store.deleteStudent(st.id);
@@ -507,7 +531,7 @@ app.delete('/api/teacher/students/:id', requireTeacher, (req, res) => {
 });
 
 // one-shot data restore after a migration (teacher-only; records written verbatim)
-app.post('/api/teacher/restore', requireTeacher, (req, res) => {
+app.post('/api/teacher/restore', requireAdmin, (req, res) => {
   const { students = [], attempts = [] } = req.body || {};
   let ns = 0, na = 0;
   for (const st of students) {
@@ -527,14 +551,14 @@ app.post('/api/teacher/restore', requireTeacher, (req, res) => {
 });
 
 // delete an attempt (lets the student retake the test)
-app.delete('/api/teacher/attempts/:id', requireTeacher, (req, res) => {
+app.delete('/api/teacher/attempts/:id', requireAdmin, (req, res) => {
   const a = store.getAttempt(req.params.id);
   if (!a) return res.status(404).json({ error: 'not found' });
   store.deleteAttempt(a.id);
   res.json({ ok: true });
 });
 
-app.put('/api/teacher/settings', requireTeacher, (req, res) => {
+app.put('/api/teacher/settings', requireAdmin, (req, res) => {
   const allowed = ['teacherPassword', 'aiModel', 'anthropicApiKey', 'globalRules'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
@@ -552,6 +576,9 @@ app.put('/api/teacher/settings', requireTeacher, (req, res) => {
   const s = store.saveSettings(patch);
   res.json({ ok: true, aiModel: s.aiModel });
 });
+
+// checking that a restart cut off starts again, so no attempt stays locked
+for (const a of store.listAttempts()) if (a.status === 'grading') gradeAttempt(a.id);
 
 app.listen(PORT, () => {
   console.log(`BGA entrance tests running at http://localhost:${PORT}`);

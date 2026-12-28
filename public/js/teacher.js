@@ -1,6 +1,7 @@
 // Teacher portal: dashboard / attempt review / test editor / settings
 const app = document.getElementById('app');
 let token = sessionStorage.getItem('bga_teacher_token');
+let account = null;  // set for a subject teacher, who only marks tests
 let overview = null; // { tests, attempts, settings }
 let dashFilter = { testId: 'all', status: 'all' };
 
@@ -30,7 +31,9 @@ async function route() {
   const h = location.hash || '#/dashboard';
   const [, page, arg] = h.split('/');
   try {
+    if (!overview) { overview = await tapi('/api/teacher/overview'); account = overview.account; }
     if (page === 'attempt' && arg) return await renderAttempt(arg);
+    if (account) return await renderDashboard();
     if (page === 'tests') return await renderTests();
     if (page === 'students') return await renderStudents();
     if (page === 'student' && arg) return await renderStudentEdit(arg);
@@ -45,7 +48,7 @@ function renderLogin() {
   app.innerHTML = `
   <div class="landing">
     <form class="card landing-card" id="loginForm">
-      <div class="brand-mark">BGA</div>
+      <img class="logo" src="/img/bga-logo-blue.png" width="668" height="151" alt="British-Georgian Academy">
       <h1>Teacher portal</h1>
       <p>Sign in to see results, mark answers and edit tests.</p>
       <div class="field"><label for="pw">Password</label>
@@ -59,9 +62,11 @@ function renderLogin() {
     try {
       const r = await api('/api/session/teacher', { method: 'POST', body: { password: document.getElementById('pw').value } });
       token = r.token;
+      overview = null;
+      if (!location.hash.startsWith('#/attempt/')) location.hash = '#/dashboard';
       sessionStorage.setItem('bga_teacher_token', token);
       route();
-    } catch (err) { toast('Wrong password'); }
+    } catch (err) { toast(err.status === 401 ? 'Wrong password' : err.message); }
   };
 }
 
@@ -70,13 +75,12 @@ function shell(active, contentHtml, title, sub) {
   app.innerHTML = `
   <div class="shell">
     <aside class="sidebar">
-      <div class="brand"><div class="brand-mark">BGA</div>
-        <div><div class="brand-name">Entrance tests</div><div class="brand-sub">Teacher portal</div></div></div>
+      <div class="brand"><img class="logo" src="/img/bga-logo-white.png" width="668" height="151" alt="British-Georgian Academy"><div class="brand-sub">${account ? esc(account.name) + ', ' + esc((SUBJECT_META[account.subject] || {}).label || '') : 'Teacher portal'}</div></div>
       <a class="nav-item ${active === 'dashboard' ? 'active' : ''}" href="#/dashboard">${ico('dash')} Results</a>
-      <a class="nav-item ${active === 'students' ? 'active' : ''}" href="#/students">${ico('users')} Students</a>
+${account ? '' : `      <a class="nav-item ${active === 'students' ? 'active' : ''}" href="#/students">${ico('users')} Students</a>
       <a class="nav-item ${active === 'tests' ? 'active' : ''}" href="#/tests">${ico('doc')} Tests</a>
-      <a class="nav-item ${active === 'settings' ? 'active' : ''}" href="#/settings">${ico('cog')} Settings</a>
-      <a class="nav-item nav-gap" href="/">${ico('home')} Exit</a>
+      <a class="nav-item ${active === 'settings' ? 'active' : ''}" href="#/settings">${ico('cog')} Settings</a>`}
+      <a class="nav-item nav-gap" href="/" id="signOut">${ico('home')} Sign out</a>
     </aside>
     <main class="main">
       <div class="topbar">
@@ -85,6 +89,7 @@ function shell(active, contentHtml, title, sub) {
       <div id="content">${contentHtml}</div>
     </main>
   </div>`;
+  document.getElementById('signOut').onclick = () => sessionStorage.removeItem('bga_teacher_token');
 }
 
 /* ---------- dashboard ---------- */
@@ -160,6 +165,13 @@ async function renderDashboard() {
 
   drawChart();
   drawTable();
+  // keep the list current while Claude is checking something
+  const tbl0 = document.getElementById('attTbl');
+  if (attempts.some((a) => a.status === 'grading')) setTimeout(() => {
+    if (document.getElementById('attTbl') !== tbl0) return;
+    const search = document.getElementById('attSearch');
+    if (!search.value && document.activeElement !== search) { const y = scrollY; renderDashboard().then(() => window.scrollTo(0, y)).catch(() => {}); }
+  }, 6000);
 
   function drawChart() {
     const pool = finals.filter((a) => dashFilter.testId === 'all' || a.testId === dashFilter.testId);
@@ -221,7 +233,7 @@ async function renderAttempt(attemptId) {
       <a class="btn btn-ghost btn-sm" href="#/dashboard">All results</a>
       <span class="chip ${s.cls}"><span class="dot"></span>${s.label}</span>
       <span class="spacer"></span>
-      <button class="btn btn-danger btn-sm" id="deleteAttempt">Delete, allow retake</button>
+      ${account ? '' : '<button class="btn btn-danger btn-sm" id="deleteAttempt">Delete, allow retake</button>'}
       ${submitted ? `<button class="btn btn-soft btn-sm" id="regradeMissing">Check unmarked with Claude</button>
       <button class="btn btn-soft btn-sm" id="regradeAll">Check all again</button>
       <button class="btn btn-primary btn-sm" id="markReviewed">${attempt.status === 'reviewed' ? 'Reviewed' : 'Mark as reviewed'}</button>` : ''}
@@ -284,7 +296,6 @@ async function renderAttempt(attemptId) {
   }
 
   const qlist = document.getElementById('qlist');
-  let dirty = false;
   for (const q of test.questions) {
     const a = attempt.answers[q.id];
     const g = attempt.grades[q.id];
@@ -320,7 +331,7 @@ async function renderAttempt(attemptId) {
       ${q.image ? `<img class="qimg" src="${esc(q.image)}" alt="">` : ''}
       <div class="ans-label">Student answer</div>${answerHtml}
       <div class="ans-label">Key / criteria</div>${keyHtml}
-      ${q.type !== 'multiple_choice' && q.type !== 'multi_select' ? `
+      ${!account && q.type !== 'multiple_choice' && q.type !== 'multi_select' ? `
         <details ${byHand.has(q.id) && q.criteria ? 'open' : ''}><summary class="ans-label">Marking notes${test.keyLock && test.keyLock.locked ? ' (the key is locked, so saving sends them for approval)' : ''}</summary>
         <div class="row" style="align-items:flex-start">
           <textarea class="input" data-crit rows="2" placeholder="Anything the mark scheme leaves open…" style="flex:1">${esc(q.criteria || '')}</textarea>
@@ -347,7 +358,6 @@ async function renderAttempt(attemptId) {
       toast(r.pending ? 'Key is locked - notes sent for approval' : 'Notes saved for question ' + q.number);
     };
     const fbInput = card.querySelector('textarea:not([data-crit])');
-    card.addEventListener('input', () => { dirty = true; });
     scoreInput.onkeydown = (e) => { if (e.key === 'Enter') card.querySelector('[data-save]').click(); };
     card.querySelector('[data-save]').onclick = async () => {
       if (scoreInput.value.trim() === '') return toast('Enter a score before saving');
@@ -357,7 +367,6 @@ async function renderAttempt(attemptId) {
       });
       attempt.grades[q.id] = { score: Number(scoreInput.value), maxPoints: q.points, source: 'teacher' };
       attempt.totalScore = r.totalScore;
-      dirty = false;
       card.querySelector('.grade-row .chip').outerHTML = '<span class="chip good">Marked by teacher</span>';
       drawScore();
       toast(`Question ${q.number} saved`);
@@ -367,25 +376,47 @@ async function renderAttempt(attemptId) {
 
   drawScore();
   const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
-  // while Claude is checking, wait and show the result as soon as it is there
+  // while Claude is checking, the page is locked; it opens by itself with the result
   const here = () => location.hash === '#/attempt/' + attemptId && document.getElementById('qlist') === qlist;
+  let lock = null;
+  function showLock(c) {
+    if (!lock) {
+      lock = el(`<div class="checking" role="alertdialog" aria-modal="true" aria-labelledby="chkT">
+        <div class="checking-box"><img class="symbol" src="/img/bga-symbol.png" width="310" height="506" alt="">
+          <h2 id="chkT">Claude is checking this test</h2>
+          <p role="status"></p><div class="meter"><i></i></div>
+          <p class="muted">The page is locked so no marks get mixed up. It opens by itself when checking is finished.</p>
+          <a class="btn btn-ghost" href="#/dashboard">Back to results</a></div></div>`);
+      app.querySelector('.shell').inert = true;
+      app.appendChild(lock);
+      lock.querySelector('a').focus();
+    }
+    const all = c && c.total;
+    lock.querySelector('[role=status]').textContent = !all ? 'Getting started…'
+      : c.done < all ? `${c.done} of ${all} answers checked` : 'Writing the overview…';
+    lock.querySelector('.meter').classList.toggle('waiting', !all);
+    lock.querySelector('.meter i').style.width = all ? Math.max(4, (c.done / all) * 95) + '%' : '';
+  }
   async function watch() {
     if (!here()) return;
     const now = await tapi('/api/teacher/attempts/' + attemptId).catch(() => null);
     if (!here()) return;
-    if (!now || now.attempt.status === 'grading') return void setTimeout(watch, 4000);
-    if (dirty) return toast('Checking is finished. Save your mark, then reload to see it.');
-    renderAttempt(attemptId);
+    if (now && now.attempt.status !== 'grading') {
+      await renderAttempt(attemptId);
+      return toast('Checking is finished');
+    }
+    if (now) showLock(now.attempt.checking);
+    setTimeout(watch, 2000);
   }
-  if (attempt.status === 'grading') setTimeout(watch, 4000);
+  if (attempt.status === 'grading') { showLock(attempt.checking); setTimeout(watch, 2000); }
   on('regradeMissing', () => regrade('missing'));
   on('regradeAll', async () => {
     if (await askModal({ title: 'Check all answers again?', text: 'Claude checks every answer again except the ones a teacher has marked and the writing tasks.', ok: 'Check again' })) regrade('all');
   });
   async function regrade(mode) {
     await tapi(`/api/teacher/attempts/${attempt.id}/regrade`, { method: 'POST', body: { mode } });
-    toast('Checking started. This page updates by itself.');
-    setTimeout(watch, 2500);
+    showLock();
+    setTimeout(watch, 1500);
   }
   on('deleteAttempt', async () => {
     if (!await askModal({ title: 'Delete this attempt?', text: 'All answers and marks are lost and the student can take the test again. This cannot be undone.', ok: 'Delete', danger: true })) return;

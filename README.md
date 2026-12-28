@@ -57,11 +57,17 @@ those answers manually in the portal — everything else still auto-marks.
 
 ## Email notifications
 
-When a test is submitted, staff get an email with the student, test and time. Recipients are
-listed at the top of `lib/notify.js`: some get every test, others only their subject. The app posts
+When a test is submitted, the admissions team (listed at the top of `lib/notify.js`) gets an email,
+and each teacher of that subject gets their own, in their language, with their password. The app posts
 the message to `NOTIFY_WEBHOOK_URL`, the n8n workflow "BGA test submitted email", which sends it
 through Gmail (only to @bga.ge addresses). Without the variable no emails are sent.
 Keep the URL private: anyone who has it can send mail to staff.
+
+## Subject teachers
+
+`STAFF_ACCOUNTS` (a JSON list, see `lib/staff.js`) gives a teacher a password that opens only the
+submitted tests of one subject, for marking. Students, test editing, deleting and settings stay with
+the main teacher password. Passwords live only in that variable: never commit them.
 
 ## Data
 

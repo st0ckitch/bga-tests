@@ -18,7 +18,7 @@ function endRun(title, message) {
   app.innerHTML = `
   <div class="landing">
     <div class="card landing-card">
-      <div class="brand-mark">BGA</div>
+      <img class="logo" src="/img/bga-logo-blue.png" width="668" height="151" alt="British-Georgian Academy">
       <h1>${title}</h1>
       <p>${message}</p>
       <a class="btn btn-primary" href="/student.html">Back</a>
@@ -61,7 +61,7 @@ function renderLogin() {
   app.innerHTML = `
   <div class="landing">
     <form class="card landing-card" id="codeForm">
-      <div class="brand-mark">BGA</div>
+      <img class="logo" src="/img/bga-logo-blue.png" width="668" height="151" alt="British-Georgian Academy">
       <h1>Enter your code</h1>
       <p>Your teacher gave you a personal access code.<br><span lang="ka">შეიყვანე მასწავლებლის მოცემული კოდი.</span></p>
       <div class="code-field">
@@ -145,8 +145,7 @@ function renderCatalog() {
 function sidebar() {
   return `
   <aside class="sidebar">
-    <div class="brand"><div class="brand-mark">BGA</div>
-      <div><div class="brand-name">Entrance tests</div><div class="brand-sub">${esc(session.student.firstName)} ${esc(session.student.lastName)}</div></div></div>
+    <div class="brand"><img class="logo" src="/img/bga-logo-white.png" width="668" height="151" alt="British-Georgian Academy"><div class="brand-sub">${esc(session.student.firstName)} ${esc(session.student.lastName)}</div></div>
     <button class="nav-item active">${icoGrid()} My tests</button>
     <button class="nav-item nav-gap" id="signOut">${icoHome()} Sign out</button>
   </aside>`;
@@ -203,7 +202,7 @@ function startRunner(test, attempt) {
   app.innerHTML = `
   <div>
     <header class="runner-top">
-      <div class="brand-mark">BGA</div>
+      <img class="symbol" src="/img/bga-symbol.png" width="310" height="506" alt="British-Georgian Academy">
       <div><div class="title">${esc(test.title)}</div>
         <div class="meta">${esc(GRADE_LABEL(test.grade))}, ${qs.length} questions, ${test.totalPoints} points</div></div>
       <div class="timer" id="timer" role="timer" aria-label="Time left">--:--</div>

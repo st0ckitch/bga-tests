@@ -36,10 +36,13 @@ ul, ol { padding-left: 1.3em; }
 
 /* ---------- the climb: landing, sign-in, finish ---------- */
 .scene, .landing { min-height: 100dvh; background: #003f7a url('/img/climb.svg') 72% 100% / cover no-repeat; color: #fff; }
-.brand-mark { width: 42px; height: 42px; border-radius: 13px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none; }
+.logo { display: block; width: 230px; height: auto; }
+.symbol { width: auto; height: 46px; flex: none; }
+.scene-top .logo { width: clamp(220px,22vw,320px); }
+.landing .logo { margin-bottom: 30px; }
+.sidebar .logo { width: 184px; }
 .home { display: flex; flex-direction: column; padding: clamp(20px,3vw,40px) clamp(20px,5vw,80px) clamp(24px,4vw,56px); }
 .scene-top { display: flex; align-items: center; gap: 14px; font-weight: 600; font-size: 16px; }
-.scene-top .brand-mark { background: #fff; color: var(--accent); }
 .home-copy { margin-top: clamp(36px,8vh,96px); max-width: 620px; animation: rise .7s var(--ease) both; }
 .home-copy h1 { font-size: clamp(46px,8vw,104px); font-weight: 700; line-height: .98; letter-spacing: -.04em; }
 .home-copy p { font-size: clamp(17px,1.6vw,21px); margin-top: 18px; max-width: 30em; }
@@ -59,7 +62,6 @@ ul, ol { padding-left: 1.3em; }
 .landing-card { width: 100%; max-width: 460px; padding: clamp(26px,4vw,42px); color: var(--ink); border: 0; box-shadow: var(--lift); animation: pop .6s var(--ease) both; }
 .landing h1 { font-size: clamp(28px,4vw,36px); }
 .landing p { color: var(--ink-2); margin: 12px 0 24px; }
-.landing .brand-mark { margin-bottom: 26px; }
 .landing .btn { min-height: 50px; font-size: 16px; }
 .wide { width: 100%; }
 .back-link { display: inline-block; margin-top: 18px; font-weight: 600; font-size: 14px; padding: 6px 0; }
@@ -75,9 +77,8 @@ ul, ol { padding-left: 1.3em; }
 /* ---------- app shell ---------- */
 .shell { display: flex; min-height: 100dvh; }
 .sidebar { width: 236px; flex: none; background: var(--deep); color: #fff; padding: 24px 14px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100dvh; overflow-y: auto; }
-.brand { display: flex; align-items: center; gap: 12px; padding: 0 8px 26px; }
-.sidebar .brand-mark { background: #fff; color: var(--accent); }
-.brand-name { font-weight: 700; font-size: 16px; line-height: 1.2; }
+.brand { padding: 0 8px 26px; }
+.sidebar .brand-sub { margin-top: 14px; }
 .brand-sub { font-size: 13px; color: #a9c6e0; }
 .nav-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; color: #c9dcee; font-weight: 500; border: 0; background: none; width: 100%; text-align: left; transition: background .2s, color .2s; }
 .nav-item svg { width: 20px; height: 20px; flex: none; }
@@ -195,7 +196,7 @@ textarea.input { resize: vertical; min-height: 78px; line-height: 1.55; }
 .runner-top { position: sticky; top: 0; z-index: 30; background: #fff; border-bottom: 1px solid var(--line); padding: 14px clamp(16px,2.4vw,32px); display: flex; align-items: center; gap: 16px; }
 .runner-top .title { font-weight: 700; font-size: 17px; line-height: 1.25; }
 .runner-top .meta { font-size: 14px; color: var(--ink-2); }
-.runner-top > div:nth-of-type(2) { min-width: 0; }
+.runner-top > div:first-of-type { min-width: 0; }
 .run-prog { position: absolute; left: 0; bottom: -2px; height: 4px; width: 0; background: var(--coral); border-radius: 0 9px 9px 0; transition: width .6s var(--ease); }
 .timer { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 20px; color: var(--accent); background: var(--accent-tint); border-radius: 14px; padding: 8px 16px; }
 .timer.low { background: var(--bad); color: #fff; }
@@ -277,6 +278,16 @@ textarea.input { resize: vertical; min-height: 78px; line-height: 1.55; }
 .qcard details > summary { cursor: pointer; padding: 6px 0; }
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
 
+/* locked while Claude checks */
+.checking { position: fixed; inset: 0; z-index: 70; background: rgba(5,42,80,.72); backdrop-filter: blur(6px); display: grid; place-items: center; padding: 16px; }
+.checking-box { background: #fff; border-radius: 26px; padding: 36px 30px; width: 100%; max-width: 440px; text-align: center; box-shadow: var(--lift); animation: pop .4s var(--ease) both; }
+.checking-box .symbol { height: 84px; margin: 0 auto 20px; display: block; animation: pulse 1.8s infinite; }
+.checking-box [role=status] { font-size: 18px; font-weight: 600; margin: 12px 0; color: var(--accent); }
+.checking-box .meter { height: 10px; margin-bottom: 18px; } .checking-box .meter i { transition: width .6s var(--ease); }
+.checking-box .waiting i { width: 35%; animation: sweep 1.3s infinite ease-in-out; }
+.checking-box .btn { margin-top: 20px; }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+
 /* ---------- editor ---------- */
 .q-editor { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
 .choice-edit { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
@@ -338,7 +349,7 @@ textarea.input { resize: vertical; min-height: 78px; line-height: 1.55; }
   .qnav-cell { flex: 0 0 44px; }
   .nav-extra { display: none; }
   .runner-top { min-height: 68px; padding-block: 10px; gap: 10px; }
-  .runner-top .brand-mark, .runner-top .meta { display: none; }
+  .runner-top .symbol, .runner-top .meta { display: none; }
   .runner-top .title { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .timer { font-size: 17px; padding: 8px 11px; }
   .qcard { scroll-margin-top: 150px; }

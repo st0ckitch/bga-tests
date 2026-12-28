@@ -50,6 +50,14 @@ tries the `claude` CLI if one is installed and logged in (`npm i -g @anthropic-a
 If neither is available, attempts are simply flagged **Needs review** and the teacher marks
 those answers manually in the portal — everything else still auto-marks.
 
+## Email notifications
+
+When a test is submitted, staff get an email with the student, test and time. Recipients are
+listed at the top of `lib/notify.js`: some get every test, others only their subject. The app posts
+the message to `NOTIFY_WEBHOOK_URL`, the n8n workflow "BGA test submitted email", which sends it
+through Gmail (only to @bga.ge addresses). Without the variable no emails are sent.
+Keep the URL private: anyone who has it can send mail to staff.
+
 ## Data
 
 Everything is plain JSON on disk — no database needed:

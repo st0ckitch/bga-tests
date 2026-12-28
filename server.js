@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { store, id } = require('./lib/store');
 const { gradeAttempt, computeTotals } = require('./lib/grader');
 const keylock = require('./lib/keylock');
+const { notifySubmitted } = require('./lib/notify');
 
 const app = express();
 app.set('trust proxy', 1); // Railway/other proxies: real client IPs for the login throttle
@@ -76,6 +77,7 @@ function finalizeIfExpired(a) {
     a.autoSubmitted = true;
     store.saveAttempt(a);
     gradeAttempt(a.id);
+    notifySubmitted(a, store.getTest(a.testId));
   }
   return a;
 }
@@ -222,6 +224,7 @@ app.post('/api/attempts/:id/submit', (req, res) => {
   a.submittedAt = new Date().toISOString();
   store.saveAttempt(a);
   gradeAttempt(a.id); // async — runs in background
+  notifySubmitted(a, store.getTest(a.testId)); // async — emails staff
   res.json({ ok: true });
 });
 

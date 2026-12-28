@@ -3,7 +3,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { store, id } = require('./lib/store');
-const { gradeAttempt, computeTotals } = require('./lib/grader');
+const { gradeAttempt, computeTotals, isTeacherMarked } = require('./lib/grader');
 const keylock = require('./lib/keylock');
 const { notifySubmitted } = require('./lib/notify');
 
@@ -62,7 +62,7 @@ function studentTest(t) {
 
 // students see their answers but no grading information at all
 function attemptForStudent(a) {
-  const { grades, totalScore, gradedAt, ...rest } = a;
+  const { grades, totalScore, gradedAt, analysis, removedGrades, ...rest } = a;
   return { ...rest, status: a.status === 'in_progress' ? 'in_progress' : 'submitted' };
 }
 
@@ -408,7 +408,12 @@ app.get('/api/teacher/attempts/:id', requireTeacher, (req, res) => {
   finalizeIfExpired(a);
   const t = store.getTest(a.testId);
   const roster = a.studentId ? store.getStudent(a.studentId) : null;
-  res.json({ attempt: a, test: t, studentCode: roster ? roster.code : null });
+  res.json({
+    attempt: a,
+    test: t,
+    studentCode: roster ? roster.code : null,
+    teacherMarkedIds: t ? t.questions.filter((q) => isTeacherMarked(t, q)).map((q) => q.id) : [],
+  });
 });
 
 app.put('/api/teacher/attempts/:id/grade', requireTeacher, (req, res) => {
@@ -428,6 +433,8 @@ app.put('/api/teacher/attempts/:id/grade', requireTeacher, (req, res) => {
     feedback: feedback == null ? (a.grades[questionId] || {}).feedback || null : feedback,
   };
   computeTotals(a);
+  // the last missing mark is in: the score is complete
+  if (a.status === 'needs_review' && t.questions.every((x) => a.grades[x.id] && typeof a.grades[x.id].score === 'number')) a.status = 'graded';
   store.saveAttempt(a);
   res.json({ ok: true, totalScore: a.totalScore });
 });

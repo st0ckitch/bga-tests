@@ -7,8 +7,8 @@ let dashFilter = { testId: 'all', status: 'all' };
 const STATUS_META = {
   in_progress:  { label: 'In progress',  cls: '' },
   submitted:    { label: 'Submitted',    cls: 'accent' },
-  grading:      { label: 'AI grading…',  cls: 'accent' },
-  graded:       { label: 'AI graded',    cls: 'good' },
+  grading:      { label: 'Checking…',  cls: 'accent busy' },
+  graded:       { label: 'Checked',    cls: 'good' },
   needs_review: { label: 'Needs review', cls: 'warn' },
   reviewed:     { label: 'Reviewed',     cls: 'good' },
 };
@@ -22,7 +22,7 @@ async function tapi(path, opts = {}) {
   }
 }
 
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
 route();
 
 async function route() {
@@ -44,14 +44,14 @@ async function route() {
 function renderLogin() {
   app.innerHTML = `
   <div class="landing">
-    <form class="card landing-card" id="loginForm" style="text-align:left">
-      <div class="brand-mark" style="margin:0 0 16px">BGA</div>
-      <h1 style="font-size:21px">Teacher portal</h1>
-      <p>Sign in to see results, review marking and edit tests.</p>
-      <div class="field"><label>Password</label>
+    <form class="card landing-card" id="loginForm">
+      <div class="brand-mark">BGA</div>
+      <h1>Teacher portal</h1>
+      <p>Sign in to see results, mark answers and edit tests.</p>
+      <div class="field"><label for="pw">Password</label>
         <input class="input" type="password" id="pw" required autofocus></div>
-      <button class="btn btn-primary" style="width:100%;margin-top:6px">Sign in</button>
-      <p class="muted" style="margin-top:14px">Default password: <b>bga-admin</b> — change it in Settings.</p>
+      <button class="btn btn-primary wide">Sign in</button>
+      <a class="back-link" href="/">Back to start</a>
     </form>
   </div>`;
   document.getElementById('loginForm').onsubmit = async (e) => {
@@ -71,24 +71,19 @@ function shell(active, contentHtml, title, sub) {
   <div class="shell">
     <aside class="sidebar">
       <div class="brand"><div class="brand-mark">BGA</div>
-        <div><div class="brand-name">BGA</div><div class="brand-sub">teacher portal</div></div></div>
-      <div class="nav-label">Overview</div>
-      <a class="nav-item ${active === 'dashboard' ? 'active' : ''}" href="#/dashboard">${ico('dash')} Dashboard</a>
-      <a class="nav-item ${active === 'tests' ? 'active' : ''}" href="#/tests">${ico('doc')} Tests</a>
+        <div><div class="brand-name">Entrance tests</div><div class="brand-sub">Teacher portal</div></div></div>
+      <a class="nav-item ${active === 'dashboard' ? 'active' : ''}" href="#/dashboard">${ico('dash')} Results</a>
       <a class="nav-item ${active === 'students' ? 'active' : ''}" href="#/students">${ico('users')} Students</a>
-      <div class="nav-label">System</div>
+      <a class="nav-item ${active === 'tests' ? 'active' : ''}" href="#/tests">${ico('doc')} Tests</a>
       <a class="nav-item ${active === 'settings' ? 'active' : ''}" href="#/settings">${ico('cog')} Settings</a>
-      <a class="nav-item" href="/">${ico('home')} Exit portal</a>
-      <div class="sidebar-foot">British-Georgian Academy<br>Entrance testing platform</div>
+      <a class="nav-item nav-gap" href="/">${ico('home')} Exit</a>
     </aside>
-    <div class="main">
+    <main class="main">
       <div class="topbar">
         <div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
-        <div class="top-right"><div class="who"><div class="name">Admissions</div><div class="role">Teacher</div></div>
-          <div class="avatar">T</div></div>
       </div>
       <div id="content">${contentHtml}</div>
-    </div>
+    </main>
   </div>`;
 }
 
@@ -99,43 +94,48 @@ async function renderDashboard() {
   const submitted = attempts.filter((a) => a.status !== 'in_progress');
   const pending = attempts.filter((a) => ['submitted', 'grading', 'needs_review', 'graded'].includes(a.status));
   const reviewed = attempts.filter((a) => a.status === 'reviewed');
-  const avg = (() => {
-    const done = submitted.filter((a) => a.totalScore != null && a.maxScore);
-    if (!done.length) return '—';
-    return Math.round(done.reduce((s, a) => s + (a.totalScore / a.maxScore) * 100, 0) / done.length) + '%';
-  })();
+  const toMark = attempts.filter((a) => a.status === 'needs_review').length;
+  // a score is final only once every answer, writing included, has a mark
+  const isFinal = (a) => a.totalScore != null && a.maxScore && ['graded', 'reviewed'].includes(a.status);
+  const finals = submitted.filter(isFinal);
+  const avg = finals.length ? Math.round(finals.reduce((s, a) => s + (a.totalScore / a.maxScore) * 100, 0) / finals.length) + '%' : '–';
+  const passMark = (a) => (tests.find((t) => t.id === a.testId) || {}).passMark;
+  const withMark = finals.filter((a) => passMark(a) != null);
+  const live = attempts.length - submitted.length;
 
   shell('dashboard', `
-    <div class="tiles">
-      <div class="card tile"><div class="t-label">Attempts total</div><div class="t-value">${attempts.length}</div>
-        <div class="t-foot">${submitted.length} submitted</div></div>
-      <div class="card tile"><div class="t-label">Awaiting teacher review</div><div class="t-value">${pending.length}</div>
-        <div class="t-foot">${attempts.filter((a) => a.status === 'needs_review').length} flagged by AI</div></div>
-      <div class="card tile"><div class="t-label">Reviewed &amp; final</div><div class="t-value">${reviewed.length}</div>
-        <div class="t-foot">of ${submitted.length} submitted</div></div>
-      <div class="card tile"><div class="t-label">Average score</div><div class="t-value">${avg}</div>
-        <div class="t-foot">across submitted attempts</div></div>
-      <div class="card tile"><div class="t-label">Passed</div><div class="t-value">${(() => {
-          const withMark = submitted.filter((a) => { const t = tests.find((x) => x.id === a.testId); return t && t.passMark != null && a.totalScore != null; });
-          if (!withMark.length) return '—';
-          const passed = withMark.filter((a) => a.totalScore >= tests.find((x) => x.id === a.testId).passMark).length;
-          return passed + ' / ' + withMark.length;
-        })()}</div>
-        <div class="t-foot">attempts at or above the pass mark</div></div>
+    <div class="bento">
+      <div class="queue">
+        <div><div class="big">${pending.length}</div>
+          <p>${pending.length === 1 ? 'test' : 'tests'} waiting for your review${toMark ? `,<br>${toMark} with answers left to mark` : ''}</p></div>
+        ${pending.length ? '<button class="btn btn-go" id="openNext">Review the next one</button>' : ''}
+      </div>
+      <div class="tiles">
+        <div class="card tile"><div class="t-label">Submitted</div><div class="t-value">${submitted.length}</div><div class="t-foot">${live} in progress now</div></div>
+        <div class="card tile"><div class="t-label">Reviewed</div><div class="t-value">${reviewed.length}</div><div class="t-foot">of ${submitted.length} submitted</div></div>
+        <div class="card tile"><div class="t-label">Average score</div><div class="t-value">${avg}</div><div class="t-foot">fully marked tests</div></div>
+        <div class="card tile"><div class="t-label">Passed</div><div class="t-value">${withMark.length ? withMark.filter((a) => a.totalScore >= passMark(a)).length + '<span class="muted" style="font-size:20px"> / ' + withMark.length + '</span>' : '–'}</div><div class="t-foot">tests with a pass mark</div></div>
+      </div>
     </div>
 
-    <div class="section-title"><span>Score distribution</span></div>
     <div class="card chart-wrap">
       <div class="chart-head">
-        <div class="chart-title" id="chartTitle">All tests — submitted attempts by score band</div>
-        <select class="input" id="chartTest" style="width:auto"></select>
+        <div class="chart-title">How scores are spread</div>
+        <select class="input" id="chartTest" aria-label="Filter by test"></select>
       </div>
       <div class="bars" id="bars"></div>
     </div>
 
-    <div class="section-title"><span>Attempts</span><span class="row" id="attFilters"></span></div>
-    <div class="card" style="overflow-x:auto"><table class="tbl" id="attTbl"></table></div>
-  `, 'Dashboard', 'Results, marking status and review queue.');
+    <div class="section-title"><span>All results</span><span class="row" id="attFilters"><input class="input search" id="attSearch" type="search" placeholder="Find a student" aria-label="Find a student"></span></div>
+    <div class="card scroll-x"><table class="tbl stack" id="attTbl"></table></div>
+  `, 'Results');
+
+  const nextBtn = document.getElementById('openNext');
+  if (nextBtn) nextBtn.onclick = () => {
+    const oldest = [...pending].sort((a, b) => (a.submittedAt || '').localeCompare(b.submittedAt || ''));
+    location.hash = '#/attempt/' + (oldest.find((a) => a.status !== 'grading') || oldest[0]).id;
+  };
+  document.getElementById('attSearch').oninput = () => drawTable();
 
   // chart test selector
   const sel = document.getElementById('chartTest');
@@ -149,7 +149,11 @@ async function renderDashboard() {
   const seg = el('<div class="seg"></div>');
   for (const [val, label] of [['all', 'All'], ['pending', 'To review'], ['reviewed', 'Reviewed']]) {
     const b = el(`<button class="${dashFilter.status === val ? 'active' : ''}">${label}</button>`);
-    b.onclick = () => { dashFilter.status = val; renderDashboard(); };
+    b.onclick = () => {
+      dashFilter.status = val;
+      seg.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+      drawTable();
+    };
     seg.appendChild(b);
   }
   f.appendChild(seg);
@@ -158,102 +162,134 @@ async function renderDashboard() {
   drawTable();
 
   function drawChart() {
-    const pool = submitted.filter((a) => (dashFilter.testId === 'all' || a.testId === dashFilter.testId) && a.totalScore != null && a.maxScore);
-    document.getElementById('chartTitle').textContent =
-      (dashFilter.testId === 'all' ? 'All tests' : (tests.find((t) => t.id === dashFilter.testId) || {}).title) +
-      ' — submitted attempts by score band';
+    const pool = finals.filter((a) => dashFilter.testId === 'all' || a.testId === dashFilter.testId);
     const buckets = Array(10).fill(0);
-    for (const a of pool) {
-      const pct = (a.totalScore / a.maxScore) * 100;
-      buckets[Math.min(9, Math.floor(pct / 10))]++;
-    }
+    for (const a of pool) buckets[Math.min(9, Math.floor((a.totalScore / a.maxScore) * 10))]++;
     const max = Math.max(1, ...buckets);
-    const bars = document.getElementById('bars');
-    bars.innerHTML = buckets.map((n, i) => `
+    document.getElementById('bars').innerHTML = pool.length ? buckets.map((n, i) => `
       <div class="bar-col">
-        <div class="tip">${n} attempt${n === 1 ? '' : 's'} · ${i * 10}–${i * 10 + 10}%</div>
-        <div class="bar" style="height:${(n / max) * 100}%; ${n ? '' : 'background:var(--line)'}"></div>
-        <div class="bar-x">${i * 10}–${i * 10 + 10}</div>
-      </div>`).join('');
-    if (!pool.length) bars.innerHTML = '<div class="empty" style="width:100%">No submitted attempts yet.</div>';
+        <div class="bar-n">${n || ''}</div>
+        <div class="bar" style="height:${(n / max) * 72}%;animation-delay:${i * 40}ms;${n ? '' : 'background:var(--line)'}"></div>
+        <div class="bar-x">${i * 10}%</div>
+      </div>`).join('') : '<div class="empty" style="width:100%">Scores appear here once tests are fully marked.</div>';
   }
 
   function drawTable() {
+    const find = document.getElementById('attSearch').value.trim().toLowerCase();
     const rows = attempts.filter((a) =>
       (dashFilter.testId === 'all' || a.testId === dashFilter.testId) &&
+      (!find || (a.student.firstName + ' ' + a.student.lastName).toLowerCase().includes(find)) &&
       (dashFilter.status === 'all' ||
         (dashFilter.status === 'pending' && ['submitted', 'grading', 'graded', 'needs_review'].includes(a.status)) ||
         (dashFilter.status === 'reviewed' && a.status === 'reviewed')));
     const tbl = document.getElementById('attTbl');
-    if (!rows.length) { tbl.innerHTML = '<tr><td class="empty">No attempts yet — share the student link to begin.</td></tr>'; return; }
+    if (!rows.length) { tbl.innerHTML = `<tr class="rowlink"><td class="empty">${attempts.length ? 'Nothing matches. Try another filter.' : 'No tests taken yet. Add a student and give them their code to begin.'}</td></tr>`; return; }
     tbl.innerHTML = `
       <tr><th>Student</th><th>Test</th><th>Status</th><th>Score</th><th>Submitted</th><th></th></tr>` +
       rows.map((a) => {
         const s = STATUS_META[a.status] || { label: a.status, cls: '' };
-        const tst = tests.find((t) => t.id === a.testId);
-        const passChip = tst && tst.passMark != null && a.totalScore != null
-          ? (a.totalScore >= tst.passMark
-              ? ' <span class="chip good">Passed</span>'
-              : ' <span class="chip bad">Below</span>')
-          : '';
-        const score = a.totalScore != null ? `<b>${a.totalScore}</b> / ${a.maxScore}${passChip}` : '—';
-        return `<tr class="rowlink" data-id="${a.id}">
-          <td><b>${esc(a.student.firstName)} ${esc(a.student.lastName)}</b></td>
+        const tst = tests.find((t) => t.id === a.testId) || {};
+        const pass = tst.passMark != null && isFinal(a)
+          ? (a.totalScore >= tst.passMark ? ' <span class="chip good">Passed</span>' : ' <span class="chip bad">Below</span>') : '';
+        return `<tr class="rowlink" data-id="${esc(a.id)}">
+          <td><div class="person"><span class="avatar">${esc(initials(a.student))}</span><b>${esc(a.student.firstName)} ${esc(a.student.lastName)}</b></div></td>
           <td>${esc(a.testTitle)}</td>
           <td><span class="chip ${s.cls}"><span class="dot"></span>${s.label}</span></td>
-          <td>${score}</td>
-          <td class="muted">${fmtDate(a.submittedAt || a.startedAt)}</td>
-          <td><span class="btn btn-soft btn-sm">Open</span></td></tr>`;
+          <td class="score-cell">${a.totalScore != null ? `<b>${a.totalScore}</b> / ${a.maxScore}${isFinal(a) ? pass : ' <span class="muted">so far</span>'}<div class="meter"><i style="width:${a.maxScore ? (a.totalScore / a.maxScore) * 100 : 0}%"></i></div>` : '<span class="muted">Not marked</span>'}</td>
+          <td class="muted">${a.submittedAt ? fmtDate(a.submittedAt) : 'Started ' + fmtDate(a.startedAt)}</td>
+          <td><a class="btn btn-soft btn-sm" href="#/attempt/${esc(a.id)}">Open</a></td></tr>`;
       }).join('');
-    tbl.querySelectorAll('tr.rowlink').forEach((tr) => (tr.onclick = () => (location.hash = '#/attempt/' + tr.dataset.id)));
+    tbl.querySelectorAll('tr[data-id]').forEach((tr) => (tr.onclick = () => (location.hash = '#/attempt/' + tr.dataset.id)));
   }
 }
 
 /* ---------- attempt review ---------- */
 async function renderAttempt(attemptId) {
-  const { attempt, test, studentCode } = await tapi('/api/teacher/attempts/' + attemptId);
+  const { attempt, test, studentCode, teacherMarkedIds = [] } = await tapi('/api/teacher/attempts/' + attemptId);
+  if (!test) throw new Error('The test for this attempt no longer exists');
+  const byHand = new Set(teacherMarkedIds);
   const s = STATUS_META[attempt.status] || { label: attempt.status, cls: '' };
   const passages = {};
   (test.sections || []).forEach((x) => (passages[x.id] = x));
+  const marked = (q) => attempt.grades[q.id] && typeof attempt.grades[q.id].score === 'number';
+  const unmarked = () => test.questions.filter((q) => !marked(q));
+  const submitted = attempt.status !== 'in_progress';
+  const an = attempt.analysis;
 
   shell('dashboard', `
-    <div class="row" style="margin-bottom:18px">
-      <a class="btn btn-ghost btn-sm" href="#/dashboard">← Back</a>
+    <div class="toolbar">
+      <a class="btn btn-ghost btn-sm" href="#/dashboard">All results</a>
       <span class="chip ${s.cls}"><span class="dot"></span>${s.label}</span>
       <span class="spacer"></span>
-      <button class="btn btn-soft btn-sm" id="regradeMissing">Run AI on unmarked</button>
-      <button class="btn btn-soft btn-sm" id="regradeAll">Re-run AI (all)</button>
-      <button class="btn btn-danger btn-sm" id="deleteAttempt">Delete attempt (allow retake)</button>
-      <button class="btn btn-primary btn-sm" id="markReviewed">${attempt.status === 'reviewed' ? '✓ Reviewed' : 'Mark as reviewed'}</button>
+      <button class="btn btn-danger btn-sm" id="deleteAttempt">Delete, allow retake</button>
+      ${submitted ? `<button class="btn btn-soft btn-sm" id="regradeMissing">Check unmarked with Claude</button>
+      <button class="btn btn-soft btn-sm" id="regradeAll">Check all again</button>
+      <button class="btn btn-primary btn-sm" id="markReviewed">${attempt.status === 'reviewed' ? 'Reviewed' : 'Mark as reviewed'}</button>` : ''}
     </div>
-    <div class="card card-pad" style="margin-bottom:18px">
-      <div class="row" style="justify-content:space-between">
-        <div>
-          <h2 style="font-size:19px">${esc(attempt.student.firstName)} ${esc(attempt.student.lastName)}
-            ${studentCode ? `<span class="chip accent" style="font-family:ui-monospace,monospace;letter-spacing:.12em;vertical-align:3px">${esc(studentCode)}</span>` : ''}</h2>
-          <div class="muted">${esc(test.title)} · ${esc(GRADE_LABEL(test.grade))} · started ${fmtDate(attempt.startedAt)}${attempt.submittedAt ? ' · submitted ' + fmtDate(attempt.submittedAt) : ''}</div>
-        </div>
-        <div style="text-align:right">
-          <div class="t-label" style="font-size:12px;color:var(--ink-3);font-weight:600">TOTAL SCORE</div>
-          <div style="font-size:30px;font-weight:700" id="totalScore">${attempt.totalScore != null ? attempt.totalScore : '—'}<span style="font-size:16px;color:var(--ink-3)"> / ${attempt.maxScore}</span></div>
-          ${test.passMark != null ? `<div style="margin-top:4px">${attempt.totalScore != null
-              ? (attempt.totalScore >= test.passMark
-                  ? '<span class="chip good"><span class="dot"></span>Passed</span>'
-                  : '<span class="chip bad"><span class="dot"></span>Below pass mark</span>')
-              : ''}
-            <span class="muted" style="margin-left:6px">pass mark: ${test.passMark}</span></div>` : ''}
-        </div>
+    <div class="card review-head">
+      ${subjectIco(test.subject)}
+      <div><h2>${esc(attempt.student.firstName)} ${esc(attempt.student.lastName)}
+          ${studentCode ? `<span class="chip accent code-chip">${esc(studentCode)}</span>` : ''}</h2>
+        <div style="margin-top:6px">${esc(test.title)}</div>
+        <div class="muted">Started ${fmtDate(attempt.startedAt)}${attempt.submittedAt ? ', submitted ' + fmtDate(attempt.submittedAt) : ''}${attempt.autoSubmitted ? ' (time ran out)' : ''}</div>
+        <div id="passBox" style="margin-top:10px"></div></div>
+      <div class="ring" id="ring"></div>
+    </div>
+    <div id="handBox"></div>
+    ${an ? `<section class="insight">
+      <h3>Overview by Claude</h3>
+      <p class="lead">${esc(an.summary)}</p>
+      <div class="insight-grid">
+        ${an.topics && an.topics.length ? `<div><h4>By topic</h4>${an.topics.map((t) => `<div class="topic"><div><span>${esc(t.name)}</span><b>${Number(t.score)} / ${Number(t.max)}</b></div><div class="meter"><i style="width:${(t.score / t.max) * 100}%"></i></div></div>`).join('')}</div>` : ''}
+        ${an.strengths && an.strengths.length ? `<div><h4>Doing well</h4><ul>${an.strengths.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${an.gaps && an.gaps.length ? `<div><h4>To work on</h4><ul>${an.gaps.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       </div>
-    </div>
+      <p class="note">Written ${fmtDate(an.at)} from the marks at that time.${byHand.size ? ' Writing tasks are not included: you mark those.' : ''}</p>
+    </section>` : ''}
+    <div class="review-tools"><div class="seg" id="qFilter"></div></div>
     <div class="grid" id="qlist"></div>
-  `, 'Attempt review', 'Check every answer; adjust AI marks where needed.');
+  `, 'Review');
+
+  function drawScore() {
+    const total = attempt.totalScore;
+    const pct = total != null && attempt.maxScore ? Math.min(1, total / attempt.maxScore) : 0;
+    const len = 2 * Math.PI * 54;
+    document.getElementById('ring').innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle cx="60" cy="60" r="54" stroke-dasharray="${len}" stroke-dashoffset="${len * (1 - pct)}" ${pct ? '' : 'style="stroke:none"'}/></svg><div><b>${total != null ? total : '–'}</b><span>of ${attempt.maxScore}</span></div>`;
+    const open = submitted && attempt.status !== 'grading' ? unmarked() : [];
+    document.getElementById('passBox').innerHTML = test.passMark == null ? '' :
+      (total != null && submitted && !unmarked().length
+        ? (total >= test.passMark ? '<span class="chip good">Passed</span> ' : '<span class="chip bad">Below pass mark</span> ') : '') +
+      `<span class="muted">Pass mark ${test.passMark}</span>`;
+    const box = document.getElementById('handBox');
+    box.innerHTML = open.length ? `<div class="notice"><span>${open.length} answer${open.length === 1 ? '' : 's'} still need${open.length === 1 ? 's' : ''} your mark. The score so far does not include ${open.length === 1 ? 'it' : 'them'}.</span><button class="btn btn-go btn-sm">Go to ${open.length === 1 ? 'it' : 'the first'}</button></div>` : '';
+    if (open.length) box.querySelector('button').onclick = () => {
+      setFilter('all');
+      document.getElementById('rq-' + open[0].id).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    drawFilter();
+  }
+  let filter = 'all';
+  const lost = (q) => marked(q) && attempt.grades[q.id].score < q.points;
+  function drawFilter() {
+    const seg = document.getElementById('qFilter');
+    seg.innerHTML = [['all', 'All questions', test.questions.length], ['open', 'Need your mark', unmarked().length], ['lost', 'Lost marks', test.questions.filter(lost).length]]
+      .map(([v, l, n]) => `<button data-v="${v}" class="${filter === v ? 'active' : ''}">${l} ${n}</button>`).join('');
+    seg.querySelectorAll('button').forEach((b) => (b.onclick = () => setFilter(b.dataset.v)));
+  }
+  function setFilter(v) {
+    filter = v;
+    for (const q of test.questions)
+      document.getElementById('rq-' + q.id).classList.toggle('hidden', !(v === 'all' || (v === 'open' ? !marked(q) : lost(q))));
+    drawFilter();
+  }
 
   const qlist = document.getElementById('qlist');
+  let dirty = false;
   for (const q of test.questions) {
     const a = attempt.answers[q.id];
     const g = attempt.grades[q.id];
     const sec = passages[q.sectionId];
-    const choiceText = (id) => esc((q.choices.find((c) => c.id === id) || {}).text || '');
+    const choiceText = (id) => esc(((q.choices || []).find((c) => c.id === id) || {}).text || '');
     const picked = a ? (Array.isArray(a.choiceIds) && a.choiceIds.length ? a.choiceIds : a.choiceId ? [a.choiceId] : []) : [];
     const answerHtml = (q.type === 'multiple_choice' || q.type === 'multi_select') && picked.length
       ? `<div class="ans-block">${picked.map((id) => `Chose <b>${esc(id)}</b> - ${choiceText(id)}`).join('\n')}</div>`
@@ -272,9 +308,9 @@ async function renderAttempt(attemptId) {
           q.markScheme ? `<details class="ms-box" ${q.answerKey ? '' : 'open'}><summary style="cursor:pointer"><b>Official mark scheme</b></summary>${md(q.markScheme)}</details>` : '',
           rubric ? `<details class="rubric-box"><summary style="cursor:pointer"><b>Rubric: ${esc(rubric.title)} (${rubric.points} marks)</b></summary>${md(rubric.text)}</details>` : '',
         ].join('') || '<div class="muted">No answer key - marked by criteria below.</div>';
-    const srcChip = g ? ({ auto: '<span class="chip">Auto-marked</span>', ai: '<span class="chip accent">AI-marked' + (g.aiConfidence ? ' · ' + esc(g.aiConfidence) : '') + '</span>', teacher: '<span class="chip good">Teacher</span>' })[g.source] || '' : '<span class="chip warn">Unmarked</span>';
+    const srcChip = g ? ({ auto: '<span class="chip">Auto-marked</span>', ai: '<span class="chip accent">Checked by Claude' + (g.aiConfidence ? ', ' + esc(g.aiConfidence) + ' confidence' : '') + '</span>', teacher: '<span class="chip good">Marked by teacher</span>' })[g.source] || '' : byHand.has(q.id) ? '<span class="chip warn">Writing: you mark this</span>' : '<span class="chip warn">Not marked yet</span>';
 
-    const card = el(`<div class="card qcard">
+    const card = el(`<div class="card qcard" id="rq-${esc(q.id)}">
       <div class="qhead">
         <span class="qnum">${esc(q.number)}</span>
         <span class="muted">${sec && sec.title ? esc(sec.title) : ''}</span>
@@ -285,22 +321,22 @@ async function renderAttempt(attemptId) {
       <div class="ans-label">Student answer</div>${answerHtml}
       <div class="ans-label">Key / criteria</div>${keyHtml}
       ${q.type !== 'multiple_choice' && q.type !== 'multi_select' ? `
-        <div class="ans-label">Extra notes for the AI checker${test.keyLock && test.keyLock.locked ? ' - the key is locked, so saving sends this for approval' : ''}</div>
+        <details ${byHand.has(q.id) && q.criteria ? 'open' : ''}><summary class="ans-label">Marking notes${test.keyLock && test.keyLock.locked ? ' (the key is locked, so saving sends them for approval)' : ''}</summary>
         <div class="row" style="align-items:flex-start">
           <textarea class="input" data-crit rows="2" placeholder="Anything the mark scheme leaves open…" style="flex:1">${esc(q.criteria || '')}</textarea>
           <button class="btn btn-soft btn-sm" data-critsave>Save notes</button>
-        </div>` : ''}
-      ${g && g.breakdown && g.breakdown.length ? `<div class="ans-label">AI mark by strand / marking point</div><div class="breakdown">${g.breakdown.map((b) => `<span class="chip accent">${esc(b.criterion)}: ${b.score}${b.max != null ? ' / ' + b.max : ''}</span>`).join('')}</div>` : ''}
-      ${g && g.feedback ? `<div class="ans-label">AI feedback</div><div class="ai-fb">${esc(g.feedback)}</div>` : ''}
+        </div></details>` : ''}
+      ${g && g.breakdown && g.breakdown.length ? `<div class="ans-label">Marks by point</div><div class="breakdown">${g.breakdown.map((b) => `<span class="chip accent">${esc(b.criterion)}: ${b.score}${b.max != null ? ' / ' + b.max : ''}</span>`).join('')}</div>` : ''}
+      ${g && g.feedback ? `<div class="ans-label">${g.source === 'teacher' ? 'Feedback' : 'Why this mark'}</div><div class="ai-fb">${esc(g.feedback)}</div>` : ''}
       <div class="grade-row">
         ${srcChip}
         <span class="spacer"></span>
         <label class="muted">Score</label>
         <input class="input score-input" type="number" min="0" max="${q.points}" step="0.5" value="${g && g.score != null ? g.score : ''}">
         <span class="muted">/ ${q.points}</span>
-        <button class="btn btn-primary btn-sm">Save</button>
+        <button class="btn btn-primary btn-sm" data-save>Save mark</button>
       </div>
-      <textarea class="input" placeholder="Feedback (optional, shown to admissions team)" style="margin-top:10px" rows="2">${esc((g && g.feedback) || '')}</textarea>
+      <textarea class="input" placeholder="Feedback for the admissions team (optional)" aria-label="Feedback" style="margin-top:10px" rows="2">${esc((g && g.feedback) || '')}</textarea>
     </div>`);
     const [scoreInput] = [card.querySelector('.score-input')];
     const critInput = card.querySelector('[data-crit]');
@@ -311,39 +347,59 @@ async function renderAttempt(attemptId) {
       toast(r.pending ? 'Key is locked - notes sent for approval' : 'Notes saved for question ' + q.number);
     };
     const fbInput = card.querySelector('textarea:not([data-crit])');
-    card.querySelector('.btn-primary').onclick = async () => {
+    card.addEventListener('input', () => { dirty = true; });
+    scoreInput.onkeydown = (e) => { if (e.key === 'Enter') card.querySelector('[data-save]').click(); };
+    card.querySelector('[data-save]').onclick = async () => {
       if (scoreInput.value.trim() === '') return toast('Enter a score before saving');
       const r = await tapi(`/api/teacher/attempts/${attempt.id}/grade`, {
         method: 'PUT',
         body: { questionId: q.id, score: Number(scoreInput.value), feedback: fbInput.value },
       });
-      document.getElementById('totalScore').innerHTML =
-        `${r.totalScore}<span style="font-size:16px;color:var(--ink-3)"> / ${attempt.maxScore}</span>`;
+      attempt.grades[q.id] = { score: Number(scoreInput.value), maxPoints: q.points, source: 'teacher' };
+      attempt.totalScore = r.totalScore;
+      dirty = false;
+      card.querySelector('.grade-row .chip').outerHTML = '<span class="chip good">Marked by teacher</span>';
+      drawScore();
       toast(`Question ${q.number} saved`);
     };
     qlist.appendChild(card);
   }
 
-  document.getElementById('regradeMissing').onclick = () => regrade('missing');
-  document.getElementById('regradeAll').onclick = () => regrade('all');
+  drawScore();
+  const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+  // while Claude is checking, wait and show the result as soon as it is there
+  const here = () => location.hash === '#/attempt/' + attemptId && document.getElementById('qlist') === qlist;
+  async function watch() {
+    if (!here()) return;
+    const now = await tapi('/api/teacher/attempts/' + attemptId).catch(() => null);
+    if (!here()) return;
+    if (!now || now.attempt.status === 'grading') return void setTimeout(watch, 4000);
+    if (dirty) return toast('Checking is finished. Save your mark, then reload to see it.');
+    renderAttempt(attemptId);
+  }
+  if (attempt.status === 'grading') setTimeout(watch, 4000);
+  on('regradeMissing', () => regrade('missing'));
+  on('regradeAll', async () => {
+    if (await askModal({ title: 'Check all answers again?', text: 'Claude checks every answer again except the ones a teacher has marked and the writing tasks.', ok: 'Check again' })) regrade('all');
+  });
   async function regrade(mode) {
     await tapi(`/api/teacher/attempts/${attempt.id}/regrade`, { method: 'POST', body: { mode } });
-    toast('AI grading started — refresh in a moment');
-    setTimeout(() => {
-      if (location.hash === '#/attempt/' + attemptId) renderAttempt(attemptId);
-    }, 6000);
+    toast('Checking started. This page updates by itself.');
+    setTimeout(watch, 2500);
   }
-  document.getElementById('deleteAttempt').onclick = async () => {
-    if (!confirm('Delete this attempt? The student will be able to take the test again. This cannot be undone.')) return;
+  on('deleteAttempt', async () => {
+    if (!await askModal({ title: 'Delete this attempt?', text: 'All answers and marks are lost and the student can take the test again. This cannot be undone.', ok: 'Delete', danger: true })) return;
     await tapi('/api/teacher/attempts/' + attempt.id, { method: 'DELETE' });
-    toast('Attempt deleted — the student can retake the test');
+    toast('Attempt deleted. The student can retake the test.');
     location.hash = '#/dashboard';
-  };
-  document.getElementById('markReviewed').onclick = async () => {
+  });
+  on('markReviewed', async () => {
+    const n = unmarked().length;
+    if (n && !await askModal({ title: `${n} answer${n === 1 ? ' has' : 's have'} no mark`, text: 'They count as 0 in the final score. Mark as reviewed anyway?', ok: 'Mark as reviewed' })) return;
     await tapi(`/api/teacher/attempts/${attempt.id}/status`, { method: 'PUT', body: { status: 'reviewed' } });
     toast('Marked as reviewed');
     renderAttempt(attemptId);
-  };
+  });
 }
 
 /* ---------- tests manager ---------- */
@@ -354,25 +410,48 @@ async function renderTests() {
     ['Secondary — Entrance', (t) => t.division === 'secondary' && t.track === 'entrance'],
     ['Secondary — Scholarship', (t) => t.division === 'secondary' && t.track === 'scholarship'],
   ];
-  shell('tests', groups.map(([label, fn]) => {
+  shell('tests', `<div class="toolbar"><input class="input search" id="tSearch" type="search" placeholder="Find a test" aria-label="Find a test"><div class="seg" id="tSubj">${[['', 'All'], ...Object.entries(SUBJECT_META).map(([k, v]) => [k, v.label])].map(([k, l]) => `<button data-s="${k}" class="${k ? '' : 'active'}">${l}</button>`).join('')}</div></div>` + groups.map(([label, fn]) => {
     const list = overview.tests.filter(fn);
     if (!list.length) return '';
-    return `<div class="section-title"><span>${label}</span></div>
-    <div class="card" style="overflow-x:auto"><table class="tbl">
+    return `<section data-group><div class="section-title"><span>${label}</span></div>
+    <div class="card scroll-x"><table class="tbl stack">
       <tr><th>Test</th><th>Grade</th><th>Subject</th><th>Questions</th><th>Points</th><th>Answer key</th><th>Visible</th><th></th></tr>
       ${list.map((t) => `
-        <tr class="rowlink" data-id="${t.id}">
+        <tr class="rowlink" data-id="${t.id}" data-s="${esc(t.subject)}" data-t="${esc((t.title + ' ' + (t.titleKa || '')).toLowerCase())}">
           <td><b>${esc(t.title)}</b>${t.titleKa ? `<div class="muted">${esc(t.titleKa)}</div>` : ''}</td>
-          <td>${esc(GRADE_LABEL(t.grade))}</td>
-          <td>${(SUBJECT_META[t.subject] || {}).icon || ''} ${(SUBJECT_META[t.subject] || {}).label || t.subject}</td>
-          <td>${t.questionCount}</td>
-          <td>${t.totalPoints}${t.totalMarks != null && t.totalMarks !== t.totalPoints ? ` <span class="chip bad" title="Official total ${t.totalMarks}">≠ ${t.totalMarks}</span>` : ''}</td>
-          <td>${t.officialKey ? '<span class="chip good">Official</span> ' : ''}${t.locked ? '<span class="chip good">🔒 Locked</span> ' : ''}${t.pendingChange ? '<span class="chip warn">Approval pending</span> ' : ''}${t.keysMissing ? `<span class="chip warn">${t.keysMissing} missing</span>` : ''}</td>
+          <td style="white-space:nowrap">${esc(GRADE_LABEL(t.grade))}</td>
+          <td><div class="person">${subjectIco(t.subject)}${(SUBJECT_META[t.subject] || {}).label || esc(t.subject)}</div></td>
+          <td data-u="questions">${t.questionCount}</td>
+          <td data-u="points">${t.totalPoints}${t.totalMarks != null && t.totalMarks !== t.totalPoints ? ` <span class="chip bad" title="Official total ${t.totalMarks}">≠ ${t.totalMarks}</span>` : ''}</td>
+          <td>${t.officialKey ? '<span class="chip good">Official</span> ' : ''}${t.locked ? '<span class="chip good">Locked</span> ' : ''}${t.pendingChange ? '<span class="chip warn">Approval pending</span> ' : ''}${t.keysMissing ? `<span class="chip warn">${t.keysMissing} missing</span>` : ''}</td>
           <td>${t.archived ? '<span class="chip">Archived</span>' : t.published ? '<span class="chip good"><span class="dot"></span>Published</span>' : '<span class="chip">Hidden</span>'}</td>
           <td><span class="btn btn-soft btn-sm">Edit</span></td>
         </tr>`).join('')}
-    </table></div>`;
-  }).join(''), 'Tests', `${overview.tests.length} tests imported. Click one to edit questions, keys and AI marking rules.`);
+    </table></div></section>`;
+  }).join('') + '<div class="card empty hidden" id="tNone">No test matches. Try another word or subject.</div>', 'Tests', `${overview.tests.length} tests. Open one to edit its questions, answers and marking rules.`);
+
+  let subj = '';
+  const apply = () => {
+    const find = document.getElementById('tSearch').value.trim().toLowerCase();
+    let any = false;
+    document.querySelectorAll('[data-group]').forEach((g) => {
+      let n = 0;
+      g.querySelectorAll('tr[data-id]').forEach((tr) => {
+        const ok = (!subj || tr.dataset.s === subj) && tr.dataset.t.includes(find);
+        tr.classList.toggle('hidden', !ok);
+        if (ok) n++;
+      });
+      g.classList.toggle('hidden', !n);
+      if (n) any = true;
+    });
+    document.getElementById('tNone').classList.toggle('hidden', any);
+  };
+  document.getElementById('tSearch').oninput = apply;
+  document.querySelectorAll('#tSubj button').forEach((b) => (b.onclick = () => {
+    subj = b.dataset.s;
+    document.querySelectorAll('#tSubj button').forEach((x) => x.classList.toggle('active', x === b));
+    apply();
+  }));
 
   document.querySelectorAll('tr.rowlink').forEach((tr) => (tr.onclick = () => (location.hash = '#/test/' + tr.dataset.id)));
 }
@@ -398,19 +477,18 @@ function approverDialog(title, text, { needNote = false, noteLabel = 'Note' } = 
       </div>
     </form></div>`);
     const form = bg.querySelector('form');
-    bg.querySelector('[data-x]').onclick = () => { bg.remove(); resolve(null); };
+    let out = null;
+    const close = openModal(bg, () => resolve(out));
+    bg.querySelector('[data-x]').onclick = close;
     form.onsubmit = (e) => {
       e.preventDefault();
-      const out = {
+      out = {
         name: form.querySelector('[data-name]').value.trim(),
         approverPassword: form.querySelector('[data-pw]').value,
         note: needNote ? form.querySelector('[data-note]').value.trim() : undefined,
       };
-      bg.remove();
-      resolve(out);
+      close();
     };
-    document.body.appendChild(bg);
-    form.querySelector('[data-name]').focus();
   });
 }
 
@@ -451,7 +529,7 @@ function lockPanel(test) {
   <div class="card card-pad lock-card ${lock.locked ? 'locked' : ''}" style="margin-bottom:18px">
     <div class="row">
       ${lock.locked
-        ? `<span class="chip good"><span class="dot"></span>🔒 Answer key locked</span>
+        ? `<span class="chip good"><span class="dot"></span>Answer key locked</span>
            <span class="muted">${lock.lockedBy ? 'by ' + esc(lock.lockedBy) + ' · ' : ''}${fmtDate(lock.lockedAt)}</span>`
         : '<span class="chip warn"><span class="dot"></span>Answer key not locked</span><span class="muted">Anyone signed in can change keys and marks.</span>'}
       <span class="spacer"></span>
@@ -460,7 +538,7 @@ function lockPanel(test) {
         : '<button class="btn btn-soft btn-sm" id="lockKey">Lock key (approver)</button>'}
     </div>
     ${lock.locked ? `<p class="muted" style="margin-top:10px;font-size:13.5px">Questions, texts, answers, marks, rubrics and AI rules can't change without approval: saving sends your edit to an approver, and marking keeps using the approved key meanwhile. Title, duration, pass mark, instructions and visibility save straight away.</p>` : ''}
-    ${test.markSchemeSource ? `<p style="margin-top:8px;font-size:13.5px">📄 <b>Key source:</b> ${esc(test.markSchemeSource)}</p>` : ''}
+    ${test.markSchemeSource ? `<p style="margin-top:8px;font-size:13.5px"><b>Key source:</b> ${esc(test.markSchemeSource)}</p>` : ''}
     ${pendingHtml}
     ${historyHtml}
   </div>`;
@@ -483,14 +561,14 @@ async function renderTestEditor(testId) {
     ${test.archived ? '<div class="card card-pad" style="margin-bottom:18px;background:var(--warn-bg);color:var(--warn)"><b>Archived version.</b> Kept only so earlier attempts can still be reviewed; students never see it.</div>' : ''}
     ${lockPanel(test)}
     <div class="card card-pad" style="margin-bottom:18px">
-      <div class="grid" style="grid-template-columns:2fr 1fr 1fr 1fr">
+      <div class="grid meta-grid">
         <div class="field"><label>Title</label><input class="input" id="tTitle" value="${esc(test.title)}"></div>
         <div class="field"><label>Georgian title</label><input class="input" id="tTitleKa" value="${esc(test.titleKa || '')}"></div>
         <div class="field"><label>Duration (minutes)</label><input class="input" id="tDur" type="number" min="5" value="${test.durationMinutes}"></div>
         <div class="field"><label>Pass mark (of <span id="totalPts">${sumPts()}</span> pts)</label>
           <input class="input" id="tPass" type="number" min="0" step="0.5" value="${test.passMark == null ? '' : test.passMark}" placeholder="not set"></div>
       </div>
-      <div class="grid" style="grid-template-columns:1fr 3fr">
+      <div class="grid src-grid">
         <div class="field"><label>Official total marks</label><input class="input" id="tTotal" type="number" min="0" step="0.5" value="${test.totalMarks == null ? '' : test.totalMarks}" placeholder="from the paper"></div>
         <div class="field"><label>Mark scheme source</label><input class="input" id="tSource" value="${esc(test.markSchemeSource || '')}" placeholder="e.g. Cambridge Lower Secondary Stage 6 English Paper 1 mark scheme"></div>
       </div>
@@ -502,7 +580,7 @@ async function renderTestEditor(testId) {
     </div>
     ${(test.importNotes && test.importNotes.length) ? `
     <details class="card card-pad" style="margin-bottom:18px">
-      <summary style="cursor:pointer;font-weight:700;font-size:15px">📋 Digitization notes (${test.importNotes.length}) - things to check</summary>
+      <summary style="cursor:pointer;font-weight:700;font-size:15px">Digitization notes (${test.importNotes.length}) - things to check</summary>
       <ul style="margin:12px 0 0 18px;font-size:13.5px;color:var(--ink-2);display:grid;gap:6px">
         ${test.importNotes.map((n) => `<li>${esc(n)}</li>`).join('')}
       </ul>
@@ -681,8 +759,8 @@ async function renderTestEditor(testId) {
     card.querySelector('[data-f="number"]').oninput = (e) => (q.number = e.target.value);
     card.querySelector('[data-f="points"]').oninput = (e) => { q.points = Number(e.target.value) || 0; refreshTotals(); };
     card.querySelector('[data-f="prompt"]').oninput = (e) => (q.prompt = e.target.value);
-    card.querySelector('[data-del]').onclick = () => {
-      if (!confirm(`Delete question ${q.number}? Existing attempts keep their marks for it, but students won't see it any more. Save to apply.`)) return;
+    card.querySelector('[data-del]').onclick = async () => {
+      if (!await askModal({ title: `Delete question ${q.number}?`, text: "Existing attempts keep their marks for it, but students won't see it any more. Save to apply.", ok: 'Delete', danger: true })) return;
       test.questions = test.questions.filter((x) => x !== q);
       card.remove();
       refreshTotals();
@@ -745,7 +823,7 @@ async function renderTestEditor(testId) {
   };
   const rjBtn = document.getElementById('rejectChange');
   if (rjBtn) rjBtn.onclick = async () => {
-    if (!confirm('Discard the pending change? The approved key stays as it is.')) return;
+    if (!await askModal({ title: 'Discard the pending change?', text: 'The approved key stays as it is.', ok: 'Discard', danger: true })) return;
     try { await tapi(`/api/teacher/tests/${test.id}/reject`, { method: 'POST', body: {} }); toast('Pending change discarded'); reload(); } catch (e) { toast(e.message); }
   };
 
@@ -775,9 +853,9 @@ async function renderTestEditor(testId) {
     test.passMark = pm === '' ? null : Math.max(0, Number(pm));
     test.published = document.getElementById('pub').checked;
     if (test.totalMarks != null && test.totalMarks !== sumPts() &&
-        !confirm(`The questions add up to ${sumPts()} but the official total is ${test.totalMarks}. Save anyway?`)) return;
+        !await askModal({ title: "The marks don't add up", text: `The questions add up to ${sumPts()} but the official total is ${test.totalMarks}. Save anyway?`, ok: 'Save anyway' })) return;
     if (locked) {
-      const note = prompt('The key is locked: your change will wait for an approver. What are you changing and why?');
+      const note = await askModal({ title: 'The answer key is locked', text: 'Your change will wait for an approver.', ask: 'What are you changing, and why?', ok: 'Send for approval' });
       if (note === null) return;
       test.changeNote = note;
     }
@@ -806,8 +884,9 @@ async function renderStudents() {
         <span class="muted">Each student gets a personal access code to sign in with.</span>
       </form>
     </div>
-    <div class="card" style="overflow-x:auto"><table class="tbl" id="stTbl"></table></div>
-  `, 'Students', `${students.length} student${students.length === 1 ? '' : 's'} — give each their code, and choose which tests they can see.`);
+    <div class="toolbar"><input class="input search" id="stSearch" type="search" placeholder="Find a student or code" aria-label="Find a student or code"></div>
+    <div class="card scroll-x"><table class="tbl stack" id="stTbl"></table></div>
+  `, 'Students', `${students.length} student${students.length === 1 ? '' : 's'}. Give each one their code and choose which tests they see.`);
 
   document.getElementById('addStudent').onsubmit = async (e) => {
     e.preventDefault();
@@ -821,21 +900,25 @@ async function renderStudents() {
 
   const tbl = document.getElementById('stTbl');
   if (!students.length) {
-    tbl.innerHTML = '<tr><td class="empty">No students yet — add the applicants who will write tests.</td></tr>';
+    tbl.innerHTML = '<tr class="rowlink"><td class="empty">No students yet. Add the applicants who will take tests.</td></tr>';
     return;
   }
   tbl.innerHTML = `<tr><th>Student</th><th>Access code</th><th>Assigned tests</th><th>Progress</th><th></th></tr>` +
     students.map((st) => {
       const done = st.attempts.filter((a) => a.status !== 'in_progress').length;
-      return `<tr class="rowlink" data-id="${st.id}">
-        <td><b>${esc(st.firstName)} ${esc(st.lastName)}</b></td>
+      return `<tr class="rowlink" data-id="${st.id}" data-t="${esc((st.firstName + ' ' + st.lastName + ' ' + st.code).toLowerCase())}">
+        <td><div class="person"><span class="avatar">${esc(initials(st))}</span><b>${esc(st.firstName)} ${esc(st.lastName)}</b></div></td>
         <td><span class="chip accent" style="font-family:ui-monospace,monospace;letter-spacing:.12em">${esc(st.code)}</span>
             <button class="btn btn-ghost btn-sm" data-copy="${esc(st.code)}" style="margin-left:6px">Copy</button></td>
-        <td>${st.assignedTestIds.length ? `<span class="chip">${st.assignedTestIds.length}</span>` : '<span class="chip warn">none</span>'}</td>
+        <td data-u="tests assigned">${st.assignedTestIds.length ? `<span class="chip">${st.assignedTestIds.length}</span>` : '<span class="chip warn">none</span>'}</td>
         <td class="muted">${done} / ${st.assignedTestIds.length} submitted</td>
         <td><span class="btn btn-soft btn-sm">Manage</span></td>
       </tr>`;
     }).join('');
+  document.getElementById('stSearch').oninput = (e) => {
+    const find = e.target.value.trim().toLowerCase();
+    tbl.querySelectorAll('tr[data-id]').forEach((tr) => tr.classList.toggle('hidden', !tr.dataset.t.includes(find)));
+  };
   tbl.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = (e) => {
     e.stopPropagation();
     navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Code copied: ' + b.dataset.copy));
@@ -875,7 +958,7 @@ async function renderStudentEdit(studentId) {
           <div class="field" style="margin:0"><label>Last name</label><input class="input" id="edLn" value="${esc(st.lastName)}"></div>
         </div>
         <div style="text-align:right">
-          <div class="t-label" style="font-size:12px;color:var(--ink-3);font-weight:600">ACCESS CODE — give this to the student</div>
+          <div class="t-label" style="font-size:12px;color:var(--ink-3);font-weight:600">Access code, give this to the student</div>
           <div class="row" style="justify-content:flex-end;margin-top:6px">
             <span class="chip accent" style="font-family:ui-monospace,monospace;font-size:19px;letter-spacing:.2em;padding:8px 18px">${esc(st.code)}</span>
             <button class="btn btn-ghost btn-sm" id="copyCode">Copy</button>
@@ -924,13 +1007,13 @@ async function renderStudentEdit(studentId) {
   document.getElementById('copyCode').onclick = () =>
     navigator.clipboard.writeText(st.code).then(() => toast('Code copied: ' + st.code));
   document.getElementById('regenCode').onclick = async () => {
-    if (!confirm('Generate a new code? The old code will stop working immediately.')) return;
+    if (!await askModal({ title: 'Make a new code?', text: 'The old code stops working immediately.', ok: 'Make a new code' })) return;
     const updated = await tapi('/api/teacher/students/' + st.id + '/regenerate-code', { method: 'POST' });
     toast('New code: ' + updated.code);
     renderStudentEdit(studentId);
   };
   document.getElementById('delStudent').onclick = async () => {
-    if (!confirm(`Delete ${st.firstName} ${st.lastName}? Their code stops working. Submitted attempts are kept.`)) return;
+    if (!await askModal({ title: `Delete ${st.firstName} ${st.lastName}?`, text: 'Their code stops working. Submitted tests are kept.', ok: 'Delete', danger: true })) return;
     await tapi('/api/teacher/students/' + st.id, { method: 'DELETE' });
     toast('Student deleted');
     location.hash = '#/students';
@@ -954,13 +1037,13 @@ async function renderSettings() {
   const s = overview.settings;
   shell('settings', `
     <div class="card card-pad" style="max-width:680px">
-      <h2 style="font-size:17px;margin-bottom:14px">AI marking</h2>
+      <h2 style="font-size:17px;margin-bottom:14px">Answer checking by Claude</h2>
       <div class="field"><label>Model</label>
         <select class="input" id="sModel">
           ${['claude-sonnet-5', 'claude-opus-5', 'claude-haiku-4-5-20251001'].map((m) => `<option ${s.aiModel === m ? 'selected' : ''}>${m}</option>`).join('')}
         </select></div>
-      <div class="field"><label>Anthropic API key ${s.hasApiKey ? '<span class="chip good">configured</span>' : '<span class="chip warn">not set — AI marking is off; answers without keys are flagged for manual review</span>'}</label>
-        <input class="input" id="sKey" type="password" placeholder="sk-ant-… (leave empty to keep using the local Claude CLI)"></div>
+      <div class="field"><label>Anthropic API key ${s.hasApiKey ? '<span class="chip good">configured</span>' : '<span class="chip warn">not set, so Claude is off and you mark those answers</span>'}</label>
+        <input class="input" id="sKey" type="password" placeholder="leave empty to keep the current key"></div>
       <div class="field"><label>Global marking rules (apply to every test; per-test rules are in each test's editor)</label>
         <textarea class="input" id="sRules" rows="5">${esc(s.globalRules || '')}</textarea></div>
       <h2 style="font-size:17px;margin:22px 0 14px">Access</h2>
@@ -976,7 +1059,7 @@ async function renderSettings() {
         <input class="input" id="sAp" type="password" autocomplete="new-password" placeholder="at least 6 characters; leave empty to keep"></div>`}
       <button class="btn btn-primary" id="saveSettings">Save settings</button>
     </div>
-  `, 'Settings', 'AI checker configuration and portal access.');
+  `, 'Settings', 'Answer checking and passwords.');
 
   document.getElementById('saveSettings').onclick = async () => {
     const body = {
